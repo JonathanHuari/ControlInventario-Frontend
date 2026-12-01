@@ -1,5 +1,5 @@
 
-const API = "http://localhost:3000/api";
+const API = "https://control-inventario-api-3afl.onrender.com/api";
 
 let products = [];
 let moves = [];
