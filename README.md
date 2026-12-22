@@ -28,9 +28,9 @@ Revertir `002_ventas` borra las ventas registradas.
 
 ```bash
 cd backend
-npm test                                  # API, con una base SQLite temporal (no toca Turso)
+npm test                                  # API y Reponer, con bases SQLite temporales (no tocan Turso)
 cd ..
-node --test test/pos-logica.test.mjs      # lógica del escáner (Fase 2)
+node --test test/*.test.mjs               # lógica del escáner (Fase 2) y de Reponer (Fase 3)
 ```
 
 ## Escáner (Fase 2)
@@ -38,6 +38,12 @@ node --test test/pos-logica.test.mjs      # lógica del escáner (Fase 2)
 En el celular la app abre directo en la cámara. **Vender**: cada lectura suma una unidad, los botones de arriba suman lo más vendido y **Cobrar** pide solo el medio de pago y el billete con que pagan. **Recibir**: escanear el código de una caja suma todas sus unidades; un código que no existe se puede registrar como producto nuevo o como caja de un producto. Sin cámara se puede escribir el código o usar un lector USB.
 
 La cámara del navegador solo funciona en https (GitHub Pages lo es). El lector usa el `BarcodeDetector` del navegador cuando existe y, si no (iPhone), la copia de ZXing en `vendor/barcode-detector/`. La app se puede instalar en el celular desde el menú del navegador.
+
+## Reponer: orden de compra por WhatsApp (Fase 3)
+
+En **Por acabarse** (la campana del escáner, o Alertas en el panel) cada producto tiene **+ Pedido**: lo añade a la orden de compra en borrador de su proveedor con la cantidad sugerida, y **Añadir todo lo que falta** los pone todos de una vez. Si el producto no tiene proveedor, la app pregunta quién se lo trae y lo recuerda. En **Orden de compra** se pueden buscar y añadir otros productos, subir o bajar de a una caja y, al final, **Enviar por WhatsApp** abre el chat del proveedor con toda la lista escrita (enlace `wa.me`, sin costo). Cuando llega, **Ya llegó** lo abre en el escáner: se escanea lo que vino o se toca **Llegó todo**, y lo que no llegó queda como faltante.
+
+Cantidad sugerida = lo que falta para llegar al máximo, redondeado hacia arriba al múltiplo. Si el producto no tiene máximo se usa 3 veces el mínimo, y si no tiene múltiplo, las unidades de su caja registrada en el escáner. Ambos se pueden fijar en la ficha del producto, junto con el proveedor.
 
 ## Probar el frontend con el backend local
 

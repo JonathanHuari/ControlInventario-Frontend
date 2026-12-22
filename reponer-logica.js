@@ -1,0 +1,117 @@
+// Fase 3 · Reponer: cuánto pedir y cómo armar el pedido por WhatsApp.
+// Lógica sin pantalla ni red, para probarla con `node --test` y usarla en reponer.js.
+
+// Máximo para reponer: el que se configuró o, si no hay, tres veces el mínimo.
+export function maximoDe(producto) {
+    const max = Number(producto.max);
+
+    if (Number.isInteger(max) && max > Number(producto.min || 0)) {
+        return max;
+    }
+
+    return Math.max(Number(producto.min || 0) * 3, 1);
+}
+
+// De cuánto en cuánto se pide: el múltiplo configurado o, si no hay,
+// las unidades de la caja más chica registrada en el escáner. Si nada, 1.
+export function multiploDe(producto, empaques = []) {
+    const propio = Number(producto.multiple);
+
+    if (Number.isInteger(propio) && propio > 0) {
+        return propio;
+    }
+
+    const cajas = empaques
+        .filter(e => Number(e.producto_id) === Number(producto.id))
+        .map(e => Number(e.unidades))
+        .filter(u => Number.isInteger(u) && u > 1);
+
+    return cajas.length ? Math.min(...cajas) : 1;
+}
+
+// HU27: lo que falta para llegar al máximo, redondeado hacia arriba al múltiplo.
+// Ejemplo de Jira: mínimo 10, máximo 40, múltiplo 12, stock 8 -> 36.
+export function sugerido(producto, empaques = []) {
+    const m = multiploDe(producto, empaques);
+    const falta = maximoDe(producto) - Math.max(Number(producto.stock || 0), 0);
+
+    return Math.max(Math.ceil(Math.max(falta, 1) / m) * m, m);
+}
+
+// Subir o bajar de a un múltiplo, sin bajar de un múltiplo.
+export function pasoCantidad(cantidad, multiplo, delta) {
+    const m = Math.max(Number(multiplo) || 1, 1);
+    const base = Math.ceil(Math.max(Number(cantidad) || 0, 0) / m) * m;
+
+    return Math.max(base + delta * m, m);
+}
+
+// "2 cajas (24 und)" cuando cuadra con la caja; si no, "24 und".
+export function textoCantidad(cantidad, multiplo) {
+    const m = Number(multiplo) || 1;
+
+    if (m > 1 && cantidad % m === 0) {
+        const cajas = cantidad / m;
+        return `${cajas} ${cajas === 1 ? "caja" : "cajas"} (${cantidad} und)`;
+    }
+
+    return `${cantidad} und`;
+}
+
+// WhatsApp en formato internacional, solo dígitos.
+// Un celular peruano de 9 dígitos (empieza con 9) recibe el 51 delante.
+export function normalizarWhatsapp(numero) {
+    let digitos = String(numero ?? "").replace(/\D/g, "");
+
+    if (digitos.startsWith("00")) {
+        digitos = digitos.slice(2);
+    }
+
+    if (/^9\d{8}$/.test(digitos)) {
+        digitos = "51" + digitos;
+    }
+
+    return /^\d{10,15}$/.test(digitos) ? digitos : null;
+}
+
+// El texto que llega al proveedor. items: [{ nombre, cantidad, multiplo }]
+export function mensajePedido(proveedor, items) {
+    const lineas = items.map(i => `• ${textoCantidad(i.cantidad, i.multiplo)} de ${i.nombre}`);
+
+    return [
+        `Hola, ${proveedor}. Quisiera hacer este pedido:`,
+        ...lineas,
+        "¿Me confirma el día de entrega? Gracias."
+    ].join("\n");
+}
+
+// Enlace que abre el chat del proveedor con el texto ya escrito (sin API de pago).
+export function enlaceWhatsapp(numero, texto) {
+    const n = normalizarWhatsapp(numero);
+
+    return n ? `https://wa.me/${n}?text=${encodeURIComponent(texto)}` : null;
+}
+
+// Lo que falta en un pedido recibido. lineas: [{ producto_id, cantidad, recibido }]
+export function faltantes(lineas) {
+    return lineas
+        .map(l => ({ ...l, falta: Number(l.cantidad) - Number(l.recibido || 0) }))
+        .filter(l => l.falta > 0);
+}
+
+// Días de entrega guardados como "L,X,V" -> "lunes, miércoles y viernes"
+const DIAS = { L: "lunes", M: "martes", X: "miércoles", J: "jueves", V: "viernes", S: "sábado", D: "domingo" };
+
+export function textoDias(dias) {
+    const nombres = String(dias || "").split(",").map(d => DIAS[d.trim()]).filter(Boolean);
+
+    if (nombres.length === 0) {
+        return "";
+    }
+
+    return nombres.length === 1
+        ? nombres[0]
+        : nombres.slice(0, -1).join(", ") + " y " + nombres[nombres.length - 1];
+}
+
+export const CLAVES_DIAS = Object.keys(DIAS);

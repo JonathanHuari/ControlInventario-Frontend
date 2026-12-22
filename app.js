@@ -7,6 +7,8 @@ const API =
 let products = [];
 let moves = [];
 let sales = [];
+let suppliers = [];   // Fase 3: proveedores
+let orders = [];      // Fase 3: órdenes de compra en borrador o enviadas
 let cart = [];
 
 const $ = x => document.getElementById(x);
@@ -108,7 +110,11 @@ function adaptarProducto(p) {
         min: Number(p.stock_minimo),
         price: Number(p.precio_venta || 0),
         cost: Number(p.costo || 0),
-        active: Number(p.activo) !== 0
+        active: Number(p.activo) !== 0,
+        // Fase 3: proveedor principal, máximo y de cuánto en cuánto se pide
+        supplier: p.proveedor_id ? Number(p.proveedor_id) : null,
+        max: p.stock_maximo ? Number(p.stock_maximo) : null,
+        multiple: p.multiplo_pedido ? Number(p.multiplo_pedido) : null
     };
 }
 
@@ -129,15 +135,20 @@ function adaptarMovimiento(m) {
 
 async function cargarDatos() {
     try {
-        const [productos, movimientos, ventas] = await Promise.all([
+        const [productos, movimientos, ventas, proveedores, pedidos] = await Promise.all([
             api("/productos"),
             api("/movimientos"),
-            api("/ventas")
+            api("/ventas"),
+            // Fase 3: si la API aún no tiene proveedores, la app sigue sin ellos
+            api("/proveedores").catch(() => []),
+            api("/pedidos?estado=BORRADOR,ENVIADO").catch(() => [])
         ]);
 
         products = productos.map(adaptarProducto);
         moves = movimientos.map(adaptarMovimiento);
         sales = ventas;
+        suppliers = proveedores;
+        orders = pedidos;
 
         render();
 
@@ -281,6 +292,18 @@ function render() {
 
     $("cat").value = cats.includes(prev) ? prev : "";
 
+    // Fase 3: proveedores activos en la ficha del producto
+    const provPrev = $("supplier").value;
+
+    $("supplier").innerHTML =
+        '<option value="">Sin proveedor</option>' +
+        suppliers
+            .filter(s => Number(s.activo) === 1)
+            .map(s => `<option value="${s.id}">${esc(s.nombre)}</option>`)
+            .join("");
+
+    $("supplier").value = provPrev;
+
     // Productos disponibles para movimientos y ventas
     fillSelect("mp", "mpsearch", active);
     fillSelect("vp", "vpsearch", active.filter(p => p.stock > 0));
@@ -296,7 +319,12 @@ function ahtml(p) {
                 <strong>${esc(p.name)}</strong>
                 <small>${esc(p.code)} · Mínimo ${p.min}</small>
             </div>
-            <b>${p.stock} ${esc(p.unit)}</b>
+            <span class="alert-pedir">
+                <b>${p.stock} ${esc(p.unit)}</b>
+                <button type="button" class="secondary" data-pedir-alerta="${p.id}">
+                    + Pedido
+                </button>
+            </span>
         </div>
     `;
 }
@@ -494,6 +522,9 @@ function open(p = null) {
     $("stock").value = p?.stock ?? 0;
     $("price").value = (p?.price ?? 0).toFixed(2);
     $("cost").value = (p?.cost ?? 0).toFixed(2);
+    $("supplier").value = p?.supplier ?? "";
+    $("max").value = p?.max ?? "";
+    $("multiple").value = p?.multiple ?? "";
 
     // El stock inicial solo se registra al crear
     $("stock").disabled = !!p;
@@ -528,7 +559,11 @@ $("pform").onsubmit = async e => {
         unidad: $("unit").value.trim(),
         stock_minimo: +$("min").value,
         precio_venta: +$("price").value,
-        costo: +$("cost").value
+        costo: +$("cost").value,
+        // Fase 3: vacíos = sin proveedor, máximo automático, la caja del escáner
+        proveedor_id: $("supplier").value ? +$("supplier").value : null,
+        stock_maximo: $("max").value ? +$("max").value : null,
+        multiplo_pedido: $("multiple").value ? +$("multiple").value : null
     };
 
     try {
