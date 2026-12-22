@@ -99,3 +99,7 @@ dialog h2 { font: 700 22px 'Space Grotesk', sans-serif }
     .alerta-nombre { flex-basis: calc(100% - 70px) }
     .alerta-pedir { width: 100% }
 }
+
+/* Código interno automático (correlativo) y código de barras opcional */
+dialog #code[readonly] { background: transparent; border-style: dashed; color: #c9ccd4; cursor: default }
+dialog .ayuda { font-weight: 400; font-size: 12px; color: #a9adb8 }

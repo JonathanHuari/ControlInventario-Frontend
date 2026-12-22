@@ -414,8 +414,9 @@
             <div class="row">
 
                 <label>
-                    Código único
-                    <input id="code" required>
+                    Código interno
+                    <input id="code" readonly tabindex="-1" placeholder="Se asigna solo" aria-describedby="codeayuda">
+                    <small id="codeayuda" class="ayuda">Correlativo automático</small>
                 </label>
 
                 <label>
@@ -424,6 +425,11 @@
                 </label>
 
             </div>
+
+            <label>
+                Código de barras (opcional)
+                <input id="barcode" inputmode="numeric" autocomplete="off" placeholder="Déjalo vacío si el producto no tiene">
+            </label>
 
             <div class="row">
 
@@ -566,7 +572,7 @@
 
             <div class="pos-hoja">
                 <div class="pos-asa" aria-hidden="true"></div>
-                <div class="pos-rapidos" id="posrapidos" aria-label="Lo más vendido"></div>
+                <div class="pos-rapidos" id="posrapidos" aria-label="Buscar en la lista y lo más vendido"></div>
                 <h2 class="pos-titulo hidden" id="postitulo"></h2>
                 <div class="pos-lista" id="poslista" aria-live="polite"></div>
                 <button type="button" class="pos-accion" id="posaccion" disabled><span>Cobrar</span><span>S/ 0.00</span></button>
@@ -606,6 +612,15 @@
                 <p id="listovuelto"></p>
                 <p>El stock ya se descontó.</p>
                 <button type="button" class="pos-accion centro" id="listoseguir" style="width: 100%; margin-top: 12px">Siguiente cliente</button>
+            </div>
+
+            <!-- Buscar en la lista: agregar sin escanear -->
+            <div class="pos-panel hidden" id="poscatalogo">
+                <button type="button" class="pos-volver" id="catalogovolver"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg> Volver a escanear</button>
+                <h2 id="catalogotitulo">Agregar a la venta</h2>
+                <input class="pos-buscar" id="catalogobuscar" type="search" enterkeyhint="search" autocomplete="off" placeholder="Busca por nombre o código" aria-label="Buscar producto por nombre o código">
+                <div class="pos-catalogo" id="catalogolista" aria-live="polite"></div>
+                <button type="button" class="pos-accion" id="catalogolisto" style="margin-top: auto"><span>Listo</span><span>S/ 0.00</span></button>
             </div>
 
             <!-- Código que no está registrado -->

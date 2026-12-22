@@ -104,6 +104,8 @@ function adaptarProducto(p) {
         id: Number(p.id),
         name: p.nombre,
         code: p.codigo,
+        // Código de barras para escanear (opcional); el interno es `code`
+        barcode: p.codigo_barras || "",
         category: p.categoria || "",
         unit: p.unidad || "UND",
         stock: Number(p.stock),
@@ -171,7 +173,7 @@ function productOptions(lista, q) {
     const texto = q.toLowerCase();
 
     return lista
-        .filter(p => (p.name + " " + p.code).toLowerCase().includes(texto))
+        .filter(p => (p.name + " " + p.code + " " + p.barcode).toLowerCase().includes(texto))
         .map(p => `
             <option value="${p.id}">
                 ${esc(p.name)} · ${esc(p.code)} (stock ${p.stock})
@@ -203,7 +205,7 @@ function render() {
     const cat = $("cat").value;
 
     const list = active.filter(p =>
-        (p.name + " " + p.code).toLowerCase().includes(q) &&
+        (p.name + " " + p.code + " " + p.barcode).toLowerCase().includes(q) &&
         (!cat || p.category === cat)
     );
 
@@ -214,7 +216,7 @@ function render() {
                 <b>${esc(p.name)}</b><br>
                 <small>${esc(p.unit)}</small>
             </td>
-            <td>${esc(p.code)}</td>
+            <td>${esc(p.code)}${p.barcode ? `<br><small>${esc(p.barcode)}</small>` : ""}</td>
             <td>${esc(p.category)}</td>
             <td>${money(p.price)}</td>
             <td>${p.stock}</td>
@@ -514,7 +516,20 @@ function open(p = null) {
         : "Nuevo producto";
 
     $("name").value = p?.name || "";
+    // El código interno se asigna solo; al crear se muestra cuál será
     $("code").value = p?.code || "";
+    $("code").placeholder = "Se asigna solo";
+    $("barcode").value = p?.barcode || "";
+
+    if (!p) {
+        api("/productos/siguiente-codigo")
+            .then(r => {
+                if (!$("pid").value && !$("code").value) {
+                    $("code").placeholder = `Se asigna solo: ${r.codigo}`;
+                }
+            })
+            .catch(() => {});
+    }
     $("category").value = p?.category || "";
     $("unit").value = p?.unit || "Unidad";
     $("min").value = p?.min ?? 5;
@@ -540,19 +555,20 @@ $("pform").onsubmit = async e => {
     e.preventDefault();
 
     const id = +$("pid").value;
-    const code = $("code").value.trim().toUpperCase();
+    const barras = $("barcode").value.trim().toUpperCase();
 
-    // Validar código contra productos activos e inactivos
-    if (products.some(p =>
-        p.code.toLowerCase() === code.toLowerCase() &&
-        p.id !== id
+    // El código de barras (si se pone) no puede ser de otro producto
+    if (barras && products.some(p =>
+        p.id !== id &&
+        [p.code, p.barcode].some(c => c && c.toUpperCase() === barras)
     )) {
-        toast("Código ya registrado, incluso en productos desactivados");
+        toast("Ese código de barras ya pertenece a otro producto");
         return;
     }
 
+    // El código interno no se envía: al crear se asigna solo y al editar se conserva
     const datos = {
-        codigo: code,
+        codigo_barras: barras,
         nombre: $("name").value.trim(),
         categoria: $("category").value.trim(),
         unidad: $("unit").value.trim(),

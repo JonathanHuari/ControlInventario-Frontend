@@ -264,7 +264,8 @@ test("historial: sin filtros trae todos los estados, y se puede filtrar por prov
 test("la migración 005 se puede revertir y volver a aplicar", async () => {
     servidor.kill();
     await new Promise(r => setTimeout(r, 200));
-    // 006 y 007 (Fase 4) van después: se revierten primero para llegar a la 005
+    // 006, 007 (Fase 4) y 008 (código de barras) van después: se revierten primero
+    assert.match(node("migrate.js", "down").toString(), /008_codigo_barras/);
     assert.match(node("migrate.js", "down").toString(), /007_clientes/);
     assert.match(node("migrate.js", "down").toString(), /006_panel/);
     const baja = node("migrate.js", "down").toString();

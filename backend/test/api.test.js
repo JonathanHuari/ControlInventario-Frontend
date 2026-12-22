@@ -324,6 +324,87 @@ test("Fase 2: una caja con código propio y recepción en una sola transacción"
     );
 });
 
+test("código interno correlativo automático y código de barras opcional", async () => {
+    // Productos con el formato de siempre: PROD002 y otros formatos que no cuentan
+    for (const [codigo, nombre] of [["PROD002", "Fideos"], ["PROD014", "Atún"], ["PRB-025", "Prueba"], ["J3", "Otro"]]) {
+        assert.equal((await llamar("/productos", {
+            metodo: "POST",
+            cuerpo: { codigo, nombre, precio_venta: 1 }
+        })).status, 201);
+    }
+
+    const siguiente = await llamar("/productos/siguiente-codigo");
+    assert.equal(siguiente.datos.codigo, "PROD015");
+
+    // Sin código: se asigna el correlativo; sin código de barras también vale
+    const sinBarras = await llamar("/productos", {
+        metodo: "POST",
+        cuerpo: { nombre: "Pan francés", precio_venta: 0.2, stock: 50 }
+    });
+
+    assert.equal(sinBarras.status, 201);
+    assert.equal(sinBarras.datos.codigo, "PROD015");
+
+    const conBarras = await llamar("/productos", {
+        metodo: "POST",
+        cuerpo: { nombre: "Gaseosa 500 ml", codigo_barras: " 7750001000011 ", precio_venta: 2.5, stock: 10 }
+    });
+
+    assert.equal(conBarras.status, 201);
+    assert.equal(conBarras.datos.codigo, "PROD016");
+
+    const lista = await llamar("/productos");
+    const gaseosa = lista.datos.find(p => p.id === conBarras.datos.id);
+    assert.equal(gaseosa.codigo_barras, "7750001000011");
+    assert.equal(lista.datos.find(p => p.id === sinBarras.datos.id).codigo_barras, null);
+
+    // El mismo código de barras no puede estar en dos productos ni ser el código interno de otro
+    const repetido = await llamar("/productos", {
+        metodo: "POST",
+        cuerpo: { nombre: "Otra gaseosa", codigo_barras: "7750001000011" }
+    });
+    assert.equal(repetido.status, 409);
+
+    const comoInterno = await llamar("/productos", {
+        metodo: "POST",
+        cuerpo: { nombre: "Choca", codigo_barras: "prod002" }
+    });
+    assert.equal(comoInterno.status, 409);
+
+    // Editar sin mandar códigos conserva ambos; mandar codigo_barras vacío lo quita
+    const editado = await llamar("/productos/actualizar", {
+        metodo: "POST",
+        cuerpo: { id: gaseosa.id, nombre: "Gaseosa 500 ml fría", stock_minimo: 3 }
+    });
+    assert.equal(editado.status, 200);
+
+    let ahora = (await llamar("/productos")).datos.find(p => p.id === gaseosa.id);
+    assert.equal(ahora.codigo, "PROD016");
+    assert.equal(ahora.codigo_barras, "7750001000011");
+    assert.equal(ahora.nombre, "Gaseosa 500 ml fría");
+
+    await llamar("/productos/actualizar", {
+        metodo: "POST",
+        cuerpo: { id: gaseosa.id, nombre: "Gaseosa 500 ml fría", stock_minimo: 3, codigo_barras: "" }
+    });
+    ahora = (await llamar("/productos")).datos.find(p => p.id === gaseosa.id);
+    assert.equal(ahora.codigo_barras, null);
+
+    // Una caja no puede usar un código de barras de producto
+    await llamar("/productos/actualizar", {
+        metodo: "POST",
+        cuerpo: { id: gaseosa.id, nombre: "Gaseosa 500 ml fría", stock_minimo: 3, codigo_barras: "7750001000011" }
+    });
+    const caja = await llamar("/empaques", {
+        metodo: "POST",
+        cuerpo: { producto_id: sinBarras.datos.id, codigo: "7750001000011", unidades: 6 }
+    });
+    assert.equal(caja.status, 409);
+
+    // Sin nombre no se registra
+    assert.equal((await llamar("/productos", { metodo: "POST", cuerpo: { codigo_barras: "123" } })).status, 400);
+});
+
 test("D3: no se aceptan movimientos ni ventas de productos desactivados", async () => {
     const lista = await llamar("/productos");
     const id = lista.datos[0].id;

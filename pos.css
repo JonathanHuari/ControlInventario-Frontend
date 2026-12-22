@@ -106,3 +106,15 @@ html.pos-inicio, html.pos-inicio body { overflow: hidden }
 .pos-estado.hidden { display: none }
 /* El aviso de "Conectando con el servidor" va sobre la cámara, sin tapar los botones */
 html.pos-abierta .conexion, html.pos-inicio .conexion { top: calc(118px + env(safe-area-inset-top)); left: 16px; right: 16px; border-radius: 12px }
+
+/* ===== Buscar en la lista (agregar sin escanear) ===== */
+.pos-rapidos .pos-buscarchip { display: inline-flex; align-items: center; gap: 6px; background: #0e0f13; color: #fff; border-color: #0e0f13 }
+.pos-catalogo { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto; background: #fff; border-radius: 16px; padding: 0 12px }
+.pos-cat { gap: 8px }
+.pos-cat.elegido { background: #f6fbe6 }
+.pos-cat-nombre { flex: 1; min-width: 0; min-height: 48px; text-align: left; background: transparent; border: 0; padding: 4px 0; color: #0e0f13 }
+.pos-cat-nombre b { display: block; font-weight: 600 }
+.pos-cat-nombre small { color: #5b5f6b; font-size: 12px }
+.pos-cat-cant { min-width: 28px; text-align: center; font: 700 18px 'Space Grotesk', sans-serif }
+#poscatalogo { gap: 12px }
+#catalogobuscar { font-size: 16px; flex-shrink: 0 }
