@@ -127,3 +127,75 @@ export function textoDias(dias) {
 }
 
 export const CLAVES_DIAS = Object.keys(DIAS);
+
+// ---------------------------------------------------------------
+// Historial de pedidos
+// ---------------------------------------------------------------
+
+export const ESTADOS_PEDIDO = {
+    BORRADOR: "Borrador",
+    ENVIADO: "Enviado",
+    RECIBIDO: "Recibido",
+    CANCELADO: "Cancelado"
+};
+
+// Fecha que importa de cada pedido: cuándo llegó, si no cuándo se envió, si no cuándo se armó.
+export const fechaDePedido = p => p.recibido_at || p.enviado_at || p.created_at;
+
+// Cuántos productos y unidades tiene, y cuántas faltaron al recibirlo.
+export function resumenPedido(p) {
+    const items = p.items || [];
+    const unidades = items.reduce((s, i) => s + Number(i.cantidad || 0), 0);
+    const recibido = p.estado === "RECIBIDO";
+    const llegaron = recibido ? items.reduce((s, i) => s + Number(i.recibido || 0), 0) : 0;
+
+    return {
+        productos: items.length,
+        unidades,
+        llegaron,
+        faltan: recibido ? items.reduce((s, i) => s + Math.max(Number(i.cantidad) - Number(i.recibido || 0), 0), 0) : 0
+    };
+}
+
+const claveDia = (fecha, zona) =>
+    new Intl.DateTimeFormat("en-CA", { timeZone: zona, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(fecha));
+
+// "Hoy", "Ayer" o "lun 21 dic" en la hora de la bodega.
+export function etiquetaDia(fecha, ahora = new Date(), zona = undefined) {
+    const dia = claveDia(fecha, zona);
+
+    if (dia === claveDia(ahora, zona)) {
+        return "Hoy";
+    }
+
+    if (dia === claveDia(new Date(new Date(ahora).getTime() - 86400000), zona)) {
+        return "Ayer";
+    }
+
+    return new Intl.DateTimeFormat("es-PE", { timeZone: zona, weekday: "short", day: "numeric", month: "short" })
+        .format(new Date(fecha))
+        .replace(/[.,]/g, "");
+}
+
+// Agrupa los pedidos por día (el más reciente primero), con filtros opcionales.
+export function historial(pedidos, { estado = null, proveedorId = null, ahora = new Date(), zona = undefined } = {}) {
+    const lista = pedidos
+        .filter(p => !estado || p.estado === estado)
+        .filter(p => !proveedorId || Number(p.proveedor_id) === Number(proveedorId))
+        .sort((a, b) => new Date(fechaDePedido(b)) - new Date(fechaDePedido(a)));
+
+    const grupos = [];
+
+    for (const p of lista) {
+        const etiqueta = etiquetaDia(fechaDePedido(p), ahora, zona);
+        const ultimo = grupos[grupos.length - 1];
+
+        if (ultimo && ultimo.etiqueta === etiqueta) {
+            ultimo.pedidos.push(p);
+        } else {
+            grupos.push({ etiqueta, pedidos: [p] });
+        }
+    }
+
+    return grupos;
+}
