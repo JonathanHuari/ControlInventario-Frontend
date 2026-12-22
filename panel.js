@@ -225,6 +225,19 @@ function htmlCalor(p) {
         </section>`;
 }
 
+// HU36: el reporte para imprimir o guardar en PDF (lo atiende reporte.js)
+function htmlReporteBoton() {
+    return `
+        <section class="pn-bloque">
+            <h3>Reporte para imprimir</h3>
+            <p class="pn-nota">Ventas por medio de pago, caja, lo más vendido y lo que está bajo el mínimo, en una hoja A4. Puedes imprimirlo o guardarlo como PDF.</p>
+            <div class="pn-reporte-botones">
+                <button type="button" class="pn-pedir" data-reporte="dia">Del día</button>
+                <button type="button" class="pn-pedir claro" data-reporte="mes">Del mes</button>
+            </div>
+        </section>`;
+}
+
 const textoHoraCorta = h => (h === 12 ? "12 m." : h < 12 ? `${h} a. m.` : `${h - 12} p. m.`);
 
 function pintar() {
@@ -247,7 +260,7 @@ function pintarEn(v) {
     const arriba = cuerpo.scrollTop;
     cuerpo.innerHTML =
         htmlHero(p) + htmlTarjetas(p) + htmlTop(p) + htmlPagos(p) +
-        htmlAcaba(p) + htmlDuermen(p) + htmlCalor(p);
+        htmlAcaba(p) + htmlDuermen(p) + htmlCalor(p) + htmlReporteBoton();
     cuerpo.scrollTop = arriba;
 }
 

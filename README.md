@@ -51,6 +51,10 @@ Es el panel principal de la app (**Tu bodega** en el menú) y, en el celular, qu
 
 Todo llega en una sola llamada, `GET /api/panel?dias=1|7|30`, ya sumado en la base; cada período se pide una vez y se guarda un minuto. Las ventas se guardan en UTC y el panel las cuenta en hora de Lima. Desde la migración `006_panel` cada línea de venta guarda el costo del momento, para que la ganancia no cambie si después se edita el costo; las ventas anteriores usan el costo actual del producto.
 
+### Reporte del día o del mes (HU36)
+
+Al final del panel, **Del día** o **Del mes** arma una hoja A4 con lo vendido, la ganancia, las ventas por medio de pago y la caja (lo cobrado más los abonos de fiado; lo fiado queda por cobrar), lo más vendido, los productos bajo el mínimo y las ventas por hora o por día, y abre la ventana de impresión, donde se puede imprimir o **Guardar como PDF**. No usa librerías: la hoja es HTML con estilos de impresión (`reporte.css`). Los datos llegan en una sola llamada, `GET /api/reporte?periodo=dia|mes`; el mes va desde el día 1 hasta este momento, en hora de Lima. La app todavía no registra cierres de caja por turno (HU24), así que el reporte cuadra la caja del período completo.
+
 ## Servidor despierto (CDI-25)
 
 Render, en su plan gratis, apaga el servidor tras 15 minutos sin visitas y tarda cerca de un minuto en despertarlo. El flujo `.github/workflows/despertar-api.yml` lo visita cada 10 minutos de 7 a. m. a medianoche (hora de Lima), para que la app responda rápido en el horario de la bodega. Fuera de ese horario el servidor se duerme y ahorra horas del plan gratis (750 al mes). Se puede pausar desde la pestaña Actions de GitHub.

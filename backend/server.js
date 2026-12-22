@@ -5,6 +5,7 @@ const { createClient } = require("@libsql/client");
 const { subir } = require("./migrate");
 const { manejarReponer, prepararReposicion, aplicarReposicion } = require("./reponer");
 const { manejarPanel } = require("./panel");
+const { manejarReporte } = require("./reporte");
 const { manejarClientes, unCliente } = require("./clientes");
 
 const PORT = process.env.PORT || 3000;
@@ -138,6 +139,11 @@ const server = http.createServer(async (req, res) => {
 
         // Fase 4: panel para entender el negocio (panel.js)
         if (await manejarPanel(req, res, ruta, url, { db, responder, ErrorHttp })) {
+            return;
+        }
+
+        // Reporte del día o del mes para imprimir o guardar en PDF (reporte.js)
+        if (await manejarReporte(req, res, ruta, url, { db, responder })) {
             return;
         }
 
