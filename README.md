@@ -30,7 +30,7 @@ Revertir `002_ventas` borra las ventas registradas.
 cd backend
 npm test                                  # API y Reponer, con bases SQLite temporales (no tocan Turso)
 cd ..
-node --test test/*.test.mjs               # lógica del escáner (Fase 2) y de Reponer (Fase 3)
+node --test test/*.test.mjs               # lógica del escáner (Fase 2), Reponer (Fase 3) y el panel (Fase 4)
 ```
 
 ## Escáner (Fase 2)
@@ -44,6 +44,12 @@ La cámara del navegador solo funciona en https (GitHub Pages lo es). El lector 
 En **Por acabarse** (la campana del escáner, o Alertas en el panel) cada producto tiene **+ Pedido**: lo añade a la orden de compra en borrador de su proveedor con la cantidad sugerida, y **Añadir todo lo que falta** los pone todos de una vez. Si el producto no tiene proveedor, la app pregunta quién se lo trae y lo recuerda. En **Orden de compra** se pueden buscar y añadir otros productos, subir o bajar de a una caja (o tocar la cantidad para elegir otra de un toque) y, al final, **Enviar por WhatsApp** abre el chat del proveedor con toda la lista escrita (enlace `wa.me`, sin costo). Cuando llega, **Ya llegó** lo abre en el escáner: se escanea lo que vino o se toca **Llegó todo**, y lo que no llegó queda como faltante.
 
 Cantidad sugerida = lo que falta para llegar al máximo, redondeado hacia arriba al múltiplo. Si el producto no tiene máximo se usa el doble del mínimo, y si no tiene múltiplo, las unidades de su caja registrada en el escáner. Ambos se pueden fijar en la ficha del producto, junto con el proveedor.
+
+## Tu bodega: el panel para entender el negocio (Fase 4)
+
+Se abre tocando el monto de **Hoy** en el escáner, **Mi negocio** en el menú o la tarjeta del panel principal. Con un toque se cambia entre **Hoy**, **7 días** y **30 días**, sin escribir fechas. Muestra cuánto vendiste y cuánto te quedó (precio menos costo), comparado con el mismo día de la semana pasada a la misma hora o con la semana anterior; las ventas por hora o por día; cuatro tarjetas (ventas, mercadería a costo, productos bajo el mínimo y pedidos en camino); lo más vendido por ventas o por ganancia; cómo te pagaron; cuántos días te dura cada producto (rojo menos de 3, ámbar 3 a 7, verde más de 7) con **+ Pedido**; los productos que no se venden hace 2 semanas y la plata parada en ellos; y un mapa de calor con tus horas fuertes.
+
+Todo llega en una sola llamada, `GET /api/panel?dias=1|7|30`, ya sumado en la base; cada período se pide una vez y se guarda un minuto. Las ventas se guardan en UTC y el panel las cuenta en hora de Lima. Desde la migración `006_panel` cada línea de venta guarda el costo del momento, para que la ganancia no cambie si después se edita el costo; las ventas anteriores usan el costo actual del producto.
 
 ## Servidor despierto (CDI-25)
 

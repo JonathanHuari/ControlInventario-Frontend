@@ -16,6 +16,7 @@
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="pos.css">
     <link rel="stylesheet" href="reponer.css">
+    <link rel="stylesheet" href="panel.css">
 </head>
 
 <body>
@@ -37,6 +38,10 @@
         <nav>
             <button data-pos>
                 ◉ Escanear
+            </button>
+
+            <button data-panel>
+                ◔ Mi negocio
             </button>
 
             <button class="active" data-view="dashboard">
@@ -105,6 +110,14 @@
 
                 <span id="date"></span>
             </div>
+
+            <button type="button" class="panel-entrada" data-panel>
+                <span>
+                    <strong>Tu bodega de un vistazo</strong>
+                    <small>Ventas, ganancia, lo que se acaba y lo que no se mueve</small>
+                </span>
+                <span aria-hidden="true">→</span>
+            </button>
 
             <div class="stats">
                 <article>
@@ -575,7 +588,7 @@
 
                 <div class="pos-arriba">
                     <button type="button" class="pos-chip" id="poscerrar" aria-label="Ir al panel de administración"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg> Panel</button>
-                    <span class="pos-chip" id="poshoy">Hoy S/ 0.00</span>
+                    <button type="button" class="pos-chip" id="poshoy" data-panel aria-label="Ver cómo va tu negocio">Hoy S/ 0.00</button>
                     <button type="button" class="pos-redondo" data-reponer="ordenes" aria-label="Orden de compra"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4h6v3H9zM8 5H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2M9 12h6M9 16h4"/></svg><span class="pos-badge hidden" data-insignia-pedido>0</span></button>
                     <button type="button" class="pos-redondo" id="posalertas" data-reponer="faltan" aria-label="Productos por acabarse" style="margin-left: 0"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 1 1 12 0v5l2 2H4zM10 21h4"/></svg><span class="pos-badge hidden" id="posbadge">0</span></button>
                 </div>
@@ -685,11 +698,28 @@
         </div>
     </section>
 
+    <!-- FASE 4: ENTENDER (tu bodega de un vistazo) -->
+    <section id="pn" class="pn hidden" aria-labelledby="pntitulo">
+        <div class="pn-app">
+            <div class="pn-arriba">
+                <button type="button" class="pn-redondo" id="pnvolver" aria-label="Volver"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+                <h2 id="pntitulo">Tu bodega</h2>
+                <div class="pn-periodos" id="pnperiodos" role="group" aria-label="Período">
+                    <button type="button" data-dias="1" aria-pressed="true" class="activo">Hoy</button>
+                    <button type="button" data-dias="7" aria-pressed="false">7 días</button>
+                    <button type="button" data-dias="30" aria-pressed="false">30 días</button>
+                </div>
+            </div>
+            <div class="pn-cuerpo" id="pncuerpo" aria-live="polite"></div>
+        </div>
+    </section>
+
     <div id="toast"></div>
 
     <script src="app.js"></script>
     <script type="module" src="pos.js"></script>
     <script type="module" src="reponer.js"></script>
+    <script type="module" src="panel.js"></script>
 
 </body>
 </html>
