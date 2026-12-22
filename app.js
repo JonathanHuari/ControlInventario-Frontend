@@ -7,7 +7,12 @@ const API =
 let products = [];
 let moves = [];
 let sales = [];
+let users = [];
 let cart = [];
+
+// Sesión guardada en el navegador
+let token = localStorage.getItem("ci_token") || "";
+let me = JSON.parse(localStorage.getItem("ci_usuario") || "null");
 
 const $ = x => document.getElementById(x);
 
@@ -19,6 +24,8 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({
 }[c]));
 
 const pby = id => products.find(p => p.id === +id);
+
+const isAdmin = () => me?.rol === "admin";
 
 const money = n => "S/ " + Number(n || 0).toFixed(2);
 
@@ -67,6 +74,7 @@ async function api(ruta, opciones = {}) {
             ...opciones,
             headers: {
                 "Content-Type": "application/json",
+                ...(token ? { Authorization: "Bearer " + token } : {}),
                 ...(opciones.headers || {})
             }
         });
@@ -88,6 +96,12 @@ async function api(ruta, opciones = {}) {
         }
     }
 
+    // Sesión vencida o usuario desactivado: volver al inicio de sesión
+    if (respuesta.status === 401 && ruta !== "/auth/login") {
+        logout();
+        throw new Error(datos.error || "Inicia sesión para continuar");
+    }
+
     if (!respuesta.ok) {
         throw new Error(datos.error || "Error en la API");
     }
@@ -107,7 +121,8 @@ function adaptarProducto(p) {
         stock: Number(p.stock),
         min: Number(p.stock_minimo),
         price: Number(p.precio_venta || 0),
-        cost: Number(p.costo || 0),
+        // El cajero no recibe el costo desde la API
+        cost: p.costo === undefined ? null : Number(p.costo),
         active: Number(p.activo) !== 0
     };
 }
@@ -119,15 +134,95 @@ function adaptarMovimiento(m) {
         pid: Number(m.producto_id),
         type: m.tipo,
         qty: Number(m.cantidad),
-        reason: m.observacion || ""
+        reason: m.observacion || "",
+        user: m.usuario || ""
     };
 }
+
+// ---------------------------------------------------------------
+// Sesión e interfaz según el rol
+// ---------------------------------------------------------------
+
+function aplicarSesion() {
+    const conectado = !!token && !!me;
+
+    $("login").classList.toggle("hidden", conectado);
+    document.body.classList.toggle("rol-cajero", conectado && !isAdmin());
+
+    if (!conectado) {
+        return;
+    }
+
+    $("unombre").textContent = me.nombre;
+    $("urol").textContent = isAdmin() ? "Administrador" : "Cajero";
+    $("uinicial").textContent = me.nombre
+        .split(" ")
+        .map(x => x[0])
+        .join("")
+        .slice(0, 2)
+        .toUpperCase();
+
+    // Solo el administrador puede registrar ajustes
+    const ajuste = [...$("type").options].find(o => o.text === "Ajuste");
+
+    if (!isAdmin() && ajuste) {
+        ajuste.remove();
+    } else if (isAdmin() && !ajuste) {
+        $("type").add(new Option("Ajuste"));
+    }
+}
+
+function logout() {
+    token = "";
+    me = null;
+    cart = [];
+
+    localStorage.removeItem("ci_token");
+    localStorage.removeItem("ci_usuario");
+
+    aplicarSesion();
+    view("dashboard");
+}
+
+$("lform").onsubmit = async e => {
+    e.preventDefault();
+    $("lerror").textContent = "";
+
+    try {
+        const datos = await api("/auth/login", {
+            method: "POST",
+            body: JSON.stringify({
+                usuario: $("lusuario").value.trim(),
+                password: $("lpassword").value
+            })
+        });
+
+        token = datos.token;
+        me = datos.usuario;
+
+        localStorage.setItem("ci_token", token);
+        localStorage.setItem("ci_usuario", JSON.stringify(me));
+
+        $("lform").reset();
+        aplicarSesion();
+        await cargarDatos();
+    } catch (error) {
+        $("lerror").textContent = error.message;
+    }
+};
+
+$("salir").onclick = logout;
 
 // ---------------------------------------------------------------
 // Cargar información desde la API
 // ---------------------------------------------------------------
 
 async function cargarDatos() {
+    if (!token) {
+        aplicarSesion();
+        return false;
+    }
+
     try {
         const [productos, movimientos, ventas] = await Promise.all([
             api("/productos"),
@@ -138,6 +233,10 @@ async function cargarDatos() {
         products = productos.map(adaptarProducto);
         moves = movimientos.map(adaptarMovimiento);
         sales = ventas;
+
+        if (isAdmin()) {
+            users = await api("/usuarios");
+        }
 
         render();
 
@@ -239,7 +338,7 @@ function render() {
                     ${state(p)[0]}
                 </span>
             </td>
-            <td>
+            <td class="solo-admin">
                 <button class="secondary" data-edit="${p.id}">
                     Editar
                 </button>
@@ -260,8 +359,9 @@ function render() {
                 <td>${esc(m.type)}</td>
                 <td>${m.qty}</td>
                 <td>${esc(m.reason)}</td>
+                <td>${esc(m.user)}</td>
             </tr>
-        `).join("") || empty(5);
+        `).join("") || empty(6);
 
     // Todas las alertas
     $("allalerts").innerHTML =
@@ -283,6 +383,7 @@ function render() {
     fillSelect("vp", "vpsearch", active.filter(p => p.stock > 0));
 
     renderSales();
+    renderUsers();
 }
 
 // Generar tarjeta de alerta
@@ -338,8 +439,9 @@ function renderSales() {
                 ).join("<br>")}
             </td>
             <td><b>${money(v.total)}</b></td>
+            <td>${esc(v.usuario || "")}</td>
         </tr>
-    `).join("") || empty(4);
+    `).join("") || empty(5);
 }
 
 $("vpsearch").oninput = () =>
@@ -413,10 +515,125 @@ $("vform").onsubmit = async e => {
 };
 
 // ---------------------------------------------------------------
+// Usuarios (solo administrador)
+// ---------------------------------------------------------------
+
+function renderUsers() {
+    if (!isAdmin()) {
+        $("utable").innerHTML = "";
+        return;
+    }
+
+    $("utable").innerHTML = users.map(u => `
+        <tr>
+            <td>${esc(u.nombre)}</td>
+            <td>${esc(u.usuario)}</td>
+            <td>${u.rol === "admin" ? "Administrador" : "Cajero"}</td>
+            <td>
+                <span class="badge ${u.activo ? "ok" : "out"}">
+                    ${u.activo ? "Activo" : "Inactivo"}
+                </span>
+            </td>
+            <td>
+                ${u.id === me.id ? "<small>Tu cuenta</small>" : `
+                    <button class="secondary" data-urol="${u.id}">
+                        ${u.rol === "admin" ? "Hacer cajero" : "Hacer admin"}
+                    </button>
+                    <button class="secondary" data-uactivo="${u.id}">
+                        ${u.activo ? "Desactivar" : "Activar"}
+                    </button>
+                `}
+                <button class="secondary" data-upass="${u.id}">
+                    Cambiar contraseña
+                </button>
+            </td>
+        </tr>
+    `).join("") || empty(5);
+}
+
+async function guardarUsuario(u, cambios) {
+    try {
+        await api("/usuarios/actualizar", {
+            method: "POST",
+            body: JSON.stringify({
+                id: u.id,
+                nombre: u.nombre,
+                rol: u.rol,
+                activo: u.activo,
+                ...cambios
+            })
+        });
+
+        await cargarDatos();
+        toast("Usuario actualizado");
+    } catch (error) {
+        console.error(error);
+        toast(error.message);
+    }
+}
+
+$("utable").onclick = async e => {
+    const d = e.target.dataset;
+    const u = users.find(x => x.id === +(d.urol || d.uactivo || d.upass));
+
+    if (!u) {
+        return;
+    }
+
+    if (d.urol) {
+        await guardarUsuario(u, {
+            rol: u.rol === "admin" ? "cajero" : "admin"
+        });
+    }
+
+    if (d.uactivo) {
+        await guardarUsuario(u, { activo: !u.activo });
+    }
+
+    if (d.upass) {
+        const password = prompt(
+            `Nueva contraseña para ${u.nombre} (mínimo 8 caracteres)`
+        );
+
+        if (password) {
+            await guardarUsuario(u, { password });
+        }
+    }
+};
+
+$("uform").onsubmit = async e => {
+    e.preventDefault();
+
+    try {
+        await api("/usuarios", {
+            method: "POST",
+            body: JSON.stringify({
+                nombre: $("unuevo_nombre").value.trim(),
+                usuario: $("unuevo_usuario").value.trim().toLowerCase(),
+                password: $("unuevo_password").value,
+                rol: $("unuevo_rol").value
+            })
+        });
+
+        $("uform").reset();
+        await cargarDatos();
+        toast("Usuario creado");
+    } catch (error) {
+        console.error(error);
+        toast(error.message);
+    }
+};
+
+// ---------------------------------------------------------------
 // Navegación entre secciones
 // ---------------------------------------------------------------
 
 function view(v) {
+    // El cajero no entra a la sección de usuarios
+    if (v === "users" && !isAdmin()) {
+        v = "dashboard";
+    }
+
     document.querySelectorAll(".view").forEach(s =>
         s.classList.add("hidden")
     );
@@ -432,7 +649,8 @@ function view(v) {
         products: "Productos",
         sales: "Ventas",
         movements: "Movimientos",
-        alerts: "Alertas"
+        alerts: "Alertas",
+        users: "Usuarios"
     }[v];
 }
 
@@ -663,7 +881,8 @@ $("csv").onclick = () => {
             "Código",
             "Tipo",
             "Cantidad",
-            "Motivo"
+            "Motivo",
+            "Usuario"
         ],
         ...moves.map(m => [
             fdate(m.date),
@@ -671,7 +890,8 @@ $("csv").onclick = () => {
             pby(m.pid)?.code || "",
             m.type,
             m.qty,
-            m.reason
+            m.reason,
+            m.user
         ])
     ];
 
@@ -698,4 +918,5 @@ $("csv").onclick = () => {
 };
 
 // Inicializar aplicación
+aplicarSesion();
 cargarDatos();
