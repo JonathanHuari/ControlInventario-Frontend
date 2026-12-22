@@ -1,0 +1,111 @@
+/* ===== Fase 4 (Jira E08) · Clientes y fiado (mismo estilo que el escáner) ===== */
+html.fd-abierta, html.fd-abierta body { overflow: hidden }
+
+.fd { position: fixed; inset: 0; z-index: 65; background: #0e0f13; color: #0e0f13; font: 14px Inter, 'DM Sans', sans-serif; display: flex; justify-content: center }
+.fd-app { width: min(100%, 480px); height: 100%; display: flex; flex-direction: column }
+.fd button, .fd a, .fd input { font: inherit }
+.fd button { cursor: pointer }
+.fd button:disabled { opacity: .45; cursor: default }
+.fd svg { flex-shrink: 0 }
+
+.fd-arriba { display: flex; align-items: center; gap: 10px; padding: 16px; color: #fff }
+.fd-arriba h2 { margin: 0; font: 700 24px 'Space Grotesk', sans-serif; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.fd-redondo { width: 44px; height: 44px; flex-shrink: 0; border-radius: 22px; border: 0; background: #ffffff26; color: #fff; display: flex; align-items: center; justify-content: center }
+
+.fd-cuerpo { flex: 1; min-height: 0; overflow-y: auto; background: #f3f4f7; border-radius: 28px 28px 0 0; padding: 14px 14px 28px; display: flex; flex-direction: column; gap: 12px }
+.fd-vacio { margin: 14px 8px; text-align: center; color: #5b5f6b; line-height: 1.5 }
+.fd-sub { margin: 8px 4px 0; font: 700 16px 'Space Grotesk', sans-serif; color: #3d404a }
+.fd-ayuda { color: #5b5f6b; margin-top: -4px }
+
+.fd-boton { flex: 1 1 140px; min-height: 48px; border-radius: 24px; border: 0; padding: 0 16px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-align: center; text-decoration: none; color: #0e0f13 }
+.fd-boton.lima { background: #c6f432 }
+.fd-boton.oscuro { background: #0e0f13; color: #fff }
+.fd-boton.verde { background: #1f9d55; color: #fff }
+.fd-boton.claro { background: #fff; border: 1px solid #d6d8de; flex: 0 0 auto }
+.fd-acciones { display: flex; gap: 8px; flex-wrap: wrap }
+.fd-enlace { border: 0; background: transparent; color: #3d404a; text-decoration: underline; min-height: 40px; padding: 0 6px; font-weight: 600 }
+.fd-enlace.claro { color: #c9ccd4 }
+
+.fd-resumen { background: #c6f432; border-radius: 22px; padding: 14px 16px; display: flex; flex-direction: column; gap: 2px }
+.fd-resumen span { font-weight: 600; font-size: 13px }
+.fd-resumen strong { font: 700 34px 'Space Grotesk', sans-serif }
+.fd-resumen small { font-size: 13px }
+
+.fd-filtros, .fd-chips { display: flex; gap: 6px; flex-wrap: wrap }
+.fd-filtros button, .fd-chips button { min-height: 40px; padding: 0 14px; border-radius: 20px; border: 1px solid #d6d8de; background: #fff; color: #0e0f13; font-weight: 700; font-size: 13px }
+.fd-filtros button.on, .fd-chips button.on { background: #0e0f13; color: #fff; border-color: #0e0f13 }
+.fd-filtros button.on.naranja { background: #ff8a3d; color: #0e0f13; border-color: #ff8a3d }
+.fd-chips.cuatro { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) }
+
+.fd-fila { display: flex; align-items: center; gap: 12px; padding: 12px; border: 0; border-radius: 18px; background: #fff; text-align: left; color: #0e0f13; width: 100% }
+.fd-avatar { width: 44px; height: 44px; flex-shrink: 0; border-radius: 22px; background: #0e0f13; color: #c6f432; display: flex; align-items: center; justify-content: center; font: 700 15px 'Space Grotesk', sans-serif }
+.fd-nombre { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px }
+.fd-nombre b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.fd-nombre small { color: #5b5f6b; font-size: 12px }
+.fd-saldo { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0 }
+.fd-saldo b { font-size: 16px }
+.fd-etiqueta { border-radius: 10px; padding: 2px 8px; font-size: 11px; font-weight: 700; font-style: normal }
+.fd-etiqueta.ok, .fd-etiqueta.nueva { background: #eef9d0; color: #2f4a00 }
+.fd-etiqueta.media { background: #fff4c2; color: #6b5100 }
+.fd-etiqueta.vieja { background: #ffe3cf; color: #8a3b00 }
+
+.fd-cabeza { background: #0e0f13; color: #fff; border-radius: 22px; padding: 16px; display: flex; align-items: flex-start; justify-content: space-between; gap: 10px }
+.fd-cabeza div { display: flex; flex-direction: column; gap: 2px }
+.fd-cabeza small { color: #c9ccd4; font-size: 12px }
+.fd-cabeza span { color: #c9ccd4; font-size: 13px; margin-top: 6px }
+.fd-cabeza strong { font: 700 36px 'Space Grotesk', sans-serif; color: #c6f432 }
+.fd-cabeza strong.cero { color: #fff }
+
+.fd-pago { background: #f5fbe0; border: 2px solid #0e0f13; border-radius: 20px; padding: 14px; display: flex; flex-direction: column; gap: 12px }
+.fd-paso { display: flex; align-items: center; justify-content: center; gap: 14px }
+.fd-paso strong { font: 700 28px 'Space Grotesk', sans-serif; min-width: 130px; text-align: center }
+.fd-paso button { width: 44px; height: 44px; border-radius: 22px; border: 1px solid #d6d8de; background: #fff; display: flex; align-items: center; justify-content: center; color: #0e0f13 }
+.fd-paso button.lima { background: #c6f432; border-color: #c6f432 }
+
+.fd-tope-elegir { background: #fff; border-radius: 18px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px }
+
+.fd-linea { list-style: none; margin: 0; padding: 4px 14px; background: #fff; border-radius: 18px }
+.fd-linea li { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid #eceef2 }
+.fd-linea li:first-child { border-top: 0 }
+.fd-linea li i { width: 10px; height: 10px; border-radius: 5px; flex-shrink: 0; background: #9a9ea8 }
+.fd-linea li.cargo i { background: #ff8a3d }
+.fd-linea li.abono i { background: #1f9d55 }
+.fd-linea li span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px }
+.fd-linea li small { color: #5b5f6b; font-size: 12px }
+.fd-linea li strong { flex-shrink: 0 }
+.fd-linea li.cargo strong { color: #8a3b00 }
+.fd-linea li.abono strong { color: #1d6b3a }
+.fd-linea li.pagada strong { color: #5b5f6b; font-weight: 600 }
+
+.fd-chat { background: #ece5dd; border-radius: 20px; padding: 16px 12px; display: flex; flex-direction: column; gap: 10px }
+.fd-burbuja { margin: 0; align-self: flex-end; max-width: 88%; background: #d9fdd3; border-radius: 14px 4px 14px 14px; padding: 10px 12px; line-height: 1.5; white-space: pre-line }
+.fd-chat small { align-self: center; text-align: center; color: #3d404a; font-size: 12px }
+
+.fd-form { display: flex; flex-direction: column; gap: 12px }
+.fd-form label { display: flex; flex-direction: column; gap: 6px; font-weight: 600 }
+.fd-form input { min-height: 48px; border-radius: 14px; border: 1px solid #d6d8de; background: #fff; padding: 0 14px; font-size: 16px }
+.fd-form fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px }
+.fd-form legend { font-weight: 600; margin-bottom: 8px }
+
+/* En el cobro del escáner */
+.fd-quien-arriba { display: flex; align-items: center; justify-content: space-between; gap: 8px }
+.fd-quien-arriba small { color: #5b5f6b; font-weight: 500 }
+.fd-caritas { display: flex; gap: 6px; overflow-x: auto; padding: 4px 0 2px; scrollbar-width: none }
+.fd-caritas button { flex-shrink: 0; width: 62px; border: 0; background: transparent; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; color: #0e0f13 }
+.fd-caritas small { font-size: 12px; max-width: 62px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.fd-cara { width: 48px; height: 48px; border-radius: 24px; background: #e3e5ea; display: flex; align-items: center; justify-content: center; font: 700 15px 'Space Grotesk', sans-serif; border: 2px solid transparent }
+.fd-cara.vieja { border-color: #ff8a3d }
+.fd-cara.on { background: #0e0f13; color: #c6f432; border-color: #0e0f13 }
+.fd-cara.nueva { background: transparent; border: 2px dashed #9a9ea8; font-size: 22px }
+
+.pos-opcion.fiado { border-style: dashed; border-color: #ff8a3d; color: #8a3b00 }
+.pos-opcion.fiado.on { background: #ff8a3d; border-color: #ff8a3d; border-style: solid; color: #0e0f13 }
+
+.fd-tope { display: flex; flex-direction: column; gap: 8px }
+.fd-tope-arriba { display: flex; justify-content: space-between; align-items: baseline; gap: 8px }
+.fd-tope-arriba span { color: #5b5f6b; font-size: 13px }
+.fd-tope-barra { height: 10px; border-radius: 5px; background: #eceef2; overflow: hidden; display: flex }
+.fd-tope-barra i { display: block; height: 100%; background: #5b5f6b }
+.fd-tope-barra i.compra { background: #ff8a3d }
+.fd-tope p { margin: 0; color: #3d404a; font-weight: 500; line-height: 1.45 }
+.fd-tope.pasa p { color: #8a3b00; font-weight: 700 }

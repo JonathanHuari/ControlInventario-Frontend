@@ -24,6 +24,7 @@
     <link rel="stylesheet" href="pos.css">
     <link rel="stylesheet" href="reponer.css">
     <link rel="stylesheet" href="panel.css">
+    <link rel="stylesheet" href="fiado.css">
 </head>
 
 <body>
@@ -69,6 +70,10 @@
 
             <button data-reponer="ordenes">
                 ▣ Pedidos <span class="nav-insignia hidden" data-insignia-pedido>0</span>
+            </button>
+
+            <button data-fiado>
+                ✎ Fiado
             </button>
         </nav>
 
@@ -570,7 +575,8 @@
                     <p class="pos-sub" id="cobrounidades">Total</p>
                     <div class="pos-total" id="cobrototal">S/ 0.00</div>
                 </div>
-                <div class="pos-opciones" id="cobromedios"></div>
+                <div class="pos-caja" id="cobrocliente"></div>
+                <div class="pos-opciones cuatro" id="cobromedios"></div>
                 <div class="pos-caja" id="cobroefectivo">
                     <p>Toca con cuánto te pagan</p>
                     <div class="pos-opciones cuatro" id="cobrobilletes"></div>
@@ -584,6 +590,7 @@
                         <input type="file" accept="image/*" id="cobroqrarchivo" hidden>
                     </label>
                 </div>
+                <div class="pos-caja hidden" id="cobrofiado"></div>
                 <button type="button" class="pos-accion centro" id="cobrar" style="margin-top: auto">Confirmar venta</button>
             </div>
 
@@ -657,12 +664,24 @@
         </div>
     </section>
 
+    <!-- FASE 4 (Jira E08): CLIENTES Y FIADO -->
+    <section id="fd" class="fd hidden" aria-labelledby="fdtitulo">
+        <div class="fd-app">
+            <div class="fd-arriba">
+                <button type="button" class="fd-redondo" id="fdvolver" aria-label="Volver"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+                <h2 id="fdtitulo">Cuaderno de fiado</h2>
+            </div>
+            <div class="fd-cuerpo" id="fdcuerpo" aria-live="polite"></div>
+        </div>
+    </section>
+
     <div id="toast"></div>
 
     <script src="app.js"></script>
     <script type="module" src="pos.js"></script>
     <script type="module" src="reponer.js"></script>
     <script type="module" src="panel.js"></script>
+    <script type="module" src="fiado.js"></script>
 
 </body>
 </html>

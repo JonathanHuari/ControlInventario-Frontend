@@ -5,6 +5,7 @@ const { createClient } = require("@libsql/client");
 const { subir } = require("./migrate");
 const { manejarReponer, prepararReposicion, aplicarReposicion } = require("./reponer");
 const { manejarPanel } = require("./panel");
+const { manejarClientes, unCliente } = require("./clientes");
 
 const PORT = process.env.PORT || 3000;
 
@@ -103,7 +104,8 @@ function esErrorUnico(error) {
     return /UNIQUE constraint failed/i.test(String(error?.message));
 }
 
-const MEDIOS_PAGO = ["EFECTIVO", "YAPE", "PLIN", "TARJETA"];
+// FIADO (Fase 4, Jira E08): la venta se anota a la cuenta de un cliente
+const MEDIOS_PAGO = ["EFECTIVO", "YAPE", "PLIN", "TARJETA", "FIADO"];
 
 const productoConFecha = p => ({ ...p, created_at: fechaIso(p.created_at) });
 
@@ -130,7 +132,7 @@ const server = http.createServer(async (req, res) => {
             return responder(res, 200, {
                 mensaje: "API Control de Inventario funcionando",
                 base_datos: "Turso",
-                version: "1.4.0"
+                version: "1.5.0"
             });
         }
 
@@ -140,6 +142,11 @@ const server = http.createServer(async (req, res) => {
         }
 
         // Fase 3: proveedores y órdenes de compra (reponer.js)
+        // Fase 4 (Jira E08): clientes, fiado y recordatorios (clientes.js)
+        if (await manejarClientes(req, res, ruta, url, { db, responder, leerBody, ErrorHttp })) {
+            return;
+        }
+
         if (await manejarReponer(req, res, ruta, url, { db, responder, leerBody, ErrorHttp, fechaIso })) {
             return;
         }
@@ -570,6 +577,19 @@ const server = http.createServer(async (req, res) => {
                 });
             }
 
+            // Fase 4 (E08): cliente opcional; el fiado lo exige
+            const clienteId = datos.cliente_id === undefined || datos.cliente_id === null || datos.cliente_id === ""
+                ? null
+                : Number(datos.cliente_id);
+
+            if (clienteId !== null && (!Number.isInteger(clienteId) || clienteId <= 0)) {
+                return responder(res, 400, { error: "Cliente inválido" });
+            }
+
+            if (medioPago === "FIADO" && clienteId === null) {
+                return responder(res, 400, { error: "Para fiar, elige primero a qué cliente" });
+            }
+
             // Une líneas repetidas del mismo producto
             const cantidades = new Map();
 
@@ -655,12 +675,49 @@ const server = http.createServer(async (req, res) => {
                     });
                 }
 
+                // Fase 4 (E08): el cliente debe existir; al fiado se respeta su tope
+                if (clienteId !== null) {
+                    const cli = (await tx.execute({
+                        sql: "SELECT id, nombre, tope, activo FROM clientes WHERE id = ?",
+                        args: [clienteId]
+                    })).rows[0];
+
+                    if (!cli || Number(cli.activo) === 0) {
+                        await tx.rollback();
+                        return responder(res, 404, { error: "Cliente no encontrado" });
+                    }
+
+                    if (medioPago === "FIADO" && cli.tope !== null && datos.pasar_tope !== true) {
+                        const deuda = (await tx.execute({
+                            sql: `SELECT COALESCE(SUM(CASE WHEN tipo = 'CARGO' THEN monto ELSE -monto END), 0) AS saldo
+                                  FROM fiado WHERE cliente_id = ?`,
+                            args: [clienteId]
+                        })).rows[0];
+                        const despues = Math.round((Number(deuda.saldo) + total) * 100) / 100;
+
+                        if (despues > Number(cli.tope) + 0.005) {
+                            await tx.rollback();
+                            return responder(res, 409, {
+                                error: `Con esta compra ${cli.nombre} debería S/ ${despues.toFixed(2)} y pasa su tope de S/ ${Number(cli.tope).toFixed(2)}`,
+                                pasa_tope: true
+                            });
+                        }
+                    }
+                }
+
                 const venta = await tx.execute({
-                    sql: "INSERT INTO ventas (total, medio_pago, recibido) VALUES (?, ?, ?)",
-                    args: [total, medioPago, recibidoEfectivo]
+                    sql: "INSERT INTO ventas (total, medio_pago, recibido, cliente_id) VALUES (?, ?, ?, ?)",
+                    args: [total, medioPago, recibidoEfectivo, clienteId]
                 });
 
                 const ventaId = Number(venta.lastInsertRowid);
+
+                if (medioPago === "FIADO" && total > 0) {
+                    await tx.execute({
+                        sql: "INSERT INTO fiado (cliente_id, tipo, monto, venta_id) VALUES (?, 'CARGO', ?, ?)",
+                        args: [clienteId, total, ventaId]
+                    });
+                }
 
                 for (const l of lineas) {
                     await tx.execute({
@@ -690,6 +747,7 @@ const server = http.createServer(async (req, res) => {
                     id: ventaId,
                     total,
                     medio_pago: medioPago,
+                    cliente: clienteId === null ? null : await unCliente(db, clienteId),
                     recibido: recibidoEfectivo,
                     vuelto: recibidoEfectivo === null
                         ? null
