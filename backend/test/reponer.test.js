@@ -246,6 +246,21 @@ test("cancelar y desactivar proveedor", async () => {
     assert.equal((await llamar("/proveedores/activar", { metodo: "POST", cuerpo: { id: central } })).status, 200);
 });
 
+test("historial: sin filtros trae todos los estados, y se puede filtrar por proveedor", async () => {
+    const todos = (await llamar("/pedidos")).datos;
+    const estados = new Set(todos.map(p => p.estado));
+    assert.ok(estados.has("RECIBIDO") && estados.has("CANCELADO"), "trae recibidos y cancelados");
+    assert.ok(todos.every((p, i) => i === 0 || todos[i - 1].id > p.id), "el más nuevo primero");
+
+    const recibido = todos.find(p => p.estado === "RECIBIDO");
+    assert.match(recibido.recibido_at, /Z$/);
+    assert.ok(recibido.items.every(i => i.recibido !== null), "guarda lo que llegó de cada producto");
+
+    const delCentral = (await llamar(`/pedidos?proveedor_id=${central}`)).datos;
+    assert.ok(delCentral.length > 0 && delCentral.every(p => p.proveedor_id === central));
+    assert.equal((await llamar("/pedidos?limite=1")).datos.length, 1);
+});
+
 test("la migración 005 se puede revertir y volver a aplicar", async () => {
     servidor.kill();
     await new Promise(r => setTimeout(r, 200));

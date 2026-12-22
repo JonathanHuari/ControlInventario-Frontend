@@ -114,13 +114,20 @@ async function leerPedidos(db, fechaIso, filtro = {}) {
         args.push(...filtro.estados);
     }
 
+    if (filtro.proveedorId) {
+        condiciones.push("p.proveedor_id = ?");
+        args.push(filtro.proveedorId);
+    }
+
+    const limite = Math.min(Math.max(Number(filtro.limite) || 100, 1), 500);
+
     const pedidos = (await db.execute({
         sql: `SELECT p.*, pr.nombre AS proveedor, pr.whatsapp, pr.dias_entrega
               FROM pedidos p
               JOIN proveedores pr ON pr.id = p.proveedor_id
               ${condiciones.length ? "WHERE " + condiciones.join(" AND ") : ""}
               ORDER BY p.id DESC
-              LIMIT 100`,
+              LIMIT ${limite}`,
         args
     })).rows;
 
@@ -312,11 +319,15 @@ async function manejarReponer(req, res, ruta, url, ctx) {
     // Órdenes de compra (HU28 a HU30)
     // -----------------------------------------------------------
 
+    // Órdenes de compra. Historial: sin filtros trae todas, la más nueva primero.
+    // ?estado=BORRADOR,ENVIADO  ?proveedor_id=3  ?limite=200 (máximo 500)
     if (req.method === "GET" && ruta === "/api/pedidos") {
         const estados = (url.searchParams.get("estado") || "")
             .split(",").map(e => e.trim().toUpperCase()).filter(Boolean);
+        const proveedorId = Number(url.searchParams.get("proveedor_id")) || null;
+        const limite = Number(url.searchParams.get("limite")) || 100;
 
-        responder(res, 200, await leerPedidos(db, fechaIso, { estados }));
+        responder(res, 200, await leerPedidos(db, fechaIso, { estados, proveedorId, limite }));
         return true;
     }
 
