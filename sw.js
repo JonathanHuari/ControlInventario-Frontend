@@ -1,6 +1,6 @@
 // Fase 2, 3 y 4 · App instalable. Guarda los archivos de la app para que abra rápido
 // y funcione aunque Render esté despertando. Las llamadas a la API no se guardan.
-const CACHE = "ci-fase4-v4";
+const CACHE = "ci-fase4-v5";
 
 const ARCHIVOS = [
     "./",
@@ -10,6 +10,7 @@ const ARCHIVOS = [
     "./reponer.css",
     "./panel.css",
     "./fiado.css",
+    "./estilo.css",
     "./app.js",
     "./pos.js",
     "./pos-logica.js",
