@@ -1,0 +1,91 @@
+/* ===== Fase 3 · Reponer (mismo estilo que el escáner) ===== */
+html.rp-abierta, html.rp-abierta body { overflow: hidden }
+
+.rp { position: fixed; inset: 0; z-index: 60; background: #0e0f13; color: #0e0f13; font: 14px Inter, 'DM Sans', sans-serif; display: flex; justify-content: center }
+.rp-app { width: min(100%, 480px); height: 100%; display: flex; flex-direction: column }
+.rp button, .rp a, .rp input { font: inherit }
+.rp button { cursor: pointer }
+.rp button:disabled { opacity: .45; cursor: default }
+.rp svg { flex-shrink: 0 }
+
+.rp-arriba { display: flex; align-items: center; gap: 10px; padding: 16px; color: #fff }
+.rp-arriba h2 { margin: 0; font: 700 24px 'Space Grotesk', sans-serif; color: #fff }
+.rp-redondo { width: 44px; height: 44px; border-radius: 22px; border: 0; background: #ffffff26; color: #fff; display: flex; align-items: center; justify-content: center }
+
+.rp-cuerpo { flex: 1; min-height: 0; overflow-y: auto; background: #f3f4f7; border-radius: 28px 28px 0 0; padding: 14px 14px 28px; display: flex; flex-direction: column; gap: 12px }
+.rp-vacio { margin: 18px 8px; text-align: center; color: #5b5f6b; line-height: 1.5; font-size: 14px }
+.rp-sub { margin: 8px 4px 0; font: 700 15px 'Space Grotesk', sans-serif; color: #3d404a }
+
+.rp-acciones { display: flex; gap: 8px; flex-wrap: wrap }
+.rp-boton { flex: 1 1 150px; min-height: 48px; border-radius: 24px; border: 0; padding: 0 16px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; text-align: center; text-decoration: none }
+.rp-boton.oscuro { background: #0e0f13; color: #fff }
+.rp-boton.claro { background: #fff; color: #0e0f13; border: 1px solid #d6d8de }
+.rp-boton.lima { background: #c6f432; color: #0e0f13 }
+.rp-texto { align-self: center; border: 0; background: transparent; color: #5b5f6b; text-decoration: underline; min-height: 44px; padding: 0 12px }
+
+.rp-fila { display: flex; align-items: center; gap: 10px; background: #fff; border-radius: 16px; padding: 10px 12px }
+.rp-orden .rp-fila { padding: 8px 0; border-radius: 0; border-top: 1px solid #eceef2 }
+.rp-nombre { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px }
+.rp-nombre b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.rp-nombre small { color: #5b5f6b; font-size: 12px }
+.rp-barra { height: 6px; border-radius: 3px; background: #eceef2; overflow: hidden }
+.rp-barra i { display: block; height: 100%; background: #ff8a3d; border-radius: 3px }
+
+.rp-mas { flex-shrink: 0; height: 44px; padding: 0 16px; border-radius: 22px; border: 0; background: #c6f432; color: #0e0f13; font-weight: 700 }
+.rp-en { flex-shrink: 0; height: 44px; padding: 0 12px; border-radius: 22px; border: 0; background: #e6f0ff; color: #1d4f99; font-weight: 700; display: inline-flex; align-items: center; gap: 6px }
+
+.rp-elegir { background: #fff4ea; border: 1px dashed #ff8a3d; border-radius: 18px; padding: 14px; display: flex; flex-direction: column; gap: 8px }
+.rp-elegir small { color: #5b5f6b }
+.rp-chips { display: flex; flex-wrap: wrap; gap: 6px }
+.rp-chips button { min-height: 44px; padding: 0 14px; border-radius: 22px; border: 1px solid #d6d8de; background: #fff; font-weight: 600 }
+.rp-chips button.oscuro { background: #0e0f13; color: #fff; border-color: #0e0f13 }
+
+.rp-orden { background: #fff; border-radius: 20px; padding: 14px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 1px 0 #e3e5ea }
+.rp-orden header { display: flex; align-items: center; gap: 10px; border: 0; padding: 0 }
+.rp-orden header div { display: flex; flex-direction: column; gap: 2px; min-width: 0 }
+.rp-orden header small { color: #5b5f6b; font-size: 12px }
+.rp-avatar { width: 42px; height: 42px; border-radius: 21px; background: #0e0f13; color: #c6f432; display: flex; align-items: center; justify-content: center; font: 700 15px 'Space Grotesk', sans-serif; flex-shrink: 0 }
+.rp-etiqueta { margin-left: auto; background: #e6f0ff; color: #1d4f99; border-radius: 12px; padding: 4px 10px; font-size: 12px; font-weight: 700 }
+.rp-cant { flex-shrink: 0; font-size: 13px }
+
+.rp-paso { display: flex; align-items: center; gap: 4px; flex-shrink: 0 }
+.rp-paso strong { width: 72px; text-align: center; font-size: 12px; line-height: 1.3 }
+.rp-paso button { width: 36px; height: 36px; border-radius: 18px; border: 1px solid #d6d8de; background: #fff; display: flex; align-items: center; justify-content: center; color: #0e0f13 }
+.rp-paso button.lima { background: #c6f432; border-color: #c6f432 }
+.rp-paso button.quitar { border: 0; background: transparent; color: #8a3b00 }
+
+.rp-vista summary { cursor: pointer; color: #3d404a; font-weight: 600; min-height: 32px; display: flex; align-items: center }
+.rp-vista p { margin: 6px 0 0; background: #d9fdd3; border-radius: 14px 4px 14px 14px; padding: 10px 12px; white-space: pre-line; line-height: 1.5; color: #0e0f13; font-size: 13px }
+
+.rp-wa { min-height: 52px; border-radius: 26px; background: #12834a; color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; padding: 0 16px; text-align: center }
+
+.rp-buscar { display: flex; flex-direction: column; gap: 6px }
+.rp-buscar input { height: 48px; border-radius: 24px; border: 1px solid #d6d8de; padding: 0 18px; background: #fff; font-size: 15px }
+.rp-resultado { display: flex; align-items: center; gap: 10px; background: #fff; border: 1px solid #e3e5ea; border-radius: 14px; padding: 10px 12px; text-align: left; min-height: 52px; color: #0e0f13 }
+.rp-resultado span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px }
+.rp-resultado small { color: #5b5f6b; font-size: 12px }
+.rp-resultado em { font-style: normal; font-weight: 700; color: #3d5a00 }
+.rp-proveedores { display: flex; flex-direction: column; gap: 6px }
+
+.rp-form { display: flex; flex-direction: column; gap: 12px; background: #fff; border-radius: 20px; padding: 16px }
+.rp-form label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; color: #3d404a; font-size: 13px }
+.rp-form input { height: 48px; border-radius: 14px; border: 1px solid #d6d8de; padding: 0 14px; font-size: 15px }
+.rp-form fieldset { border: 0; padding: 0; margin: 0 }
+.rp-form legend { font-weight: 600; color: #3d404a; font-size: 13px; margin-bottom: 6px }
+.rp-ayuda { color: #5b5f6b; text-align: center; margin-top: -6px }
+.rp-dias { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px }
+.rp-dias button { height: 44px; border-radius: 12px; border: 1px solid #d6d8de; background: #fff; font-weight: 700 }
+.rp-dias button.on { background: #0e0f13; color: #c6f432; border-color: #0e0f13 }
+
+/* Escáner: recibir una orden de compra */
+.pos-titulo { display: flex; align-items: center; gap: 6px; flex-wrap: wrap }
+.pos-mini { margin-left: auto; min-height: 36px; border-radius: 18px; border: 1px solid #d6d8de; background: #fff; padding: 0 12px; font: 600 13px Inter, sans-serif }
+.pos-mini + .pos-mini { margin-left: 0 }
+.pos-pedido .pos-cant small { font-size: 12px; color: #5b5f6b }
+.pos-pedido.ok { background: #eef9d0 }
+.pos-pedido.medio { background: #fff4ea }
+
+/* Panel de escritorio: alertas con + Pedido y contador en el menú */
+.alert-pedir { display: flex; align-items: center; gap: 8px }
+.alert-pedir .secondary { padding: 8px 10px }
+.nav-insignia { display: inline-block; min-width: 18px; padding: 1px 6px; border-radius: 9px; background: #ff8a3d; color: #0e0f13; font-size: 11px; font-weight: 700; text-align: center; margin-left: 4px }

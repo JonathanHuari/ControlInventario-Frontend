@@ -29,7 +29,8 @@ const estado = {
     medio: "EFECTIVO",
     recibido: null,
     guardando: false,
-    nuevo: null
+    nuevo: null,
+    pedido: null      // Fase 3: orden de compra que se está recibiendo
 };
 
 const escaner = new Escaner(el("posvideo"), (codigo) => leer(codigo));
@@ -105,8 +106,8 @@ function leer(codigo) {
 
     estado.ultimo = { codigo: normalizarCodigo(codigo), momento: ahora };
 
-    // Con un panel abierto (cobro, alta de caja) no se suma nada
-    if (document.querySelector(".pos-panel:not(.hidden)")) {
+    // Con un panel abierto (cobro, alta de caja, pedidos) no se suma nada
+    if (document.querySelector(".pos-panel:not(.hidden), .rp:not(.hidden)")) {
         return;
     }
 
@@ -138,6 +139,13 @@ function agregar(producto, unidades, esCaja = false) {
 
         estado.carrito = r.lista;
     } else {
+        // Fase 3: al recibir un pedido solo cuenta lo que se pidió
+        if (estado.pedido && !estado.pedido.items.some(i => i.producto_id === producto.id)) {
+            avisar(false);
+            mostrarLeido(`${producto.name} no está en este pedido`, false);
+            return;
+        }
+
         estado.recepcion = sumar(estado.recepcion, producto.id, unidades).lista;
     }
 
@@ -231,6 +239,11 @@ function pintar() {
     el("postitulo").textContent = vender ? "" : "Llegó del proveedor";
     el("postitulo").classList.toggle("hidden", vender);
 
+    if (!vender && estado.pedido) {
+        pintarPedido();
+        return;
+    }
+
     const lista = vender ? estado.carrito : estado.recepcion;
 
     el("poslista").innerHTML = lista.length === 0
@@ -262,6 +275,92 @@ function pintar() {
         accion.className = "pos-accion oscuro centro";
         accion.textContent = `Sumar ${unidadesDe(estado.recepcion)} al stock`;
         accion.disabled = estado.recepcion.length === 0 || estado.guardando;
+    }
+}
+
+// ---------------------------------------------------------------
+// Fase 3: recibir una orden de compra escaneando lo que llegó.
+// Lo que no se escanea queda como faltante en el pedido.
+// ---------------------------------------------------------------
+
+function pintarPedido() {
+    const p = estado.pedido;
+    const llego = pid => estado.recepcion.find(x => x.pid === pid)?.qty || 0;
+    const completo = p.items.every(i => llego(i.producto_id) >= i.cantidad);
+
+    el("postitulo").innerHTML = `Pedido de ${esc(p.proveedor)}
+        <button type="button" class="pos-mini" id="pedidotodo" ${completo ? "disabled" : ""}>Llegó todo</button>
+        <button type="button" class="pos-mini" id="pedidosoltar">Otra entrada</button>`;
+
+    el("poslista").innerHTML = p.items.map(i => {
+        const n = llego(i.producto_id);
+        const clase = n >= i.cantidad ? "ok" : (n > 0 ? "medio" : "");
+
+        return `
+            <div class="pos-fila pos-pedido ${clase}">
+                <div class="pos-cant">${n}<small>/${i.cantidad}</small></div>
+                <div class="pos-nombre"><b>${esc(i.nombre)}</b><small>${n >= i.cantidad ? "Completo" : `Faltan ${i.cantidad - n}`}</small></div>
+                <button type="button" class="pos-menos" data-menos="${i.producto_id}" aria-label="Quitar uno de ${esc(i.nombre)}">${ICONO.menos}</button>
+                <button type="button" class="pos-mas" data-mas="${i.producto_id}" aria-label="Agregar uno de ${esc(i.nombre)}">${ICONO.mas}</button>
+            </div>`;
+    }).join("");
+
+    const accion = el("posaccion");
+    accion.className = "pos-accion oscuro centro";
+    accion.textContent = completo ? "Guardar: llegó completo" : "Guardar con faltantes";
+    accion.disabled = estado.guardando;
+}
+
+el("postitulo").addEventListener("click", e => {
+    if (e.target.id === "pedidotodo" && estado.pedido) {
+        estado.recepcion = estado.pedido.items.map(i => ({ pid: i.producto_id, qty: i.cantidad }));
+        avisar(true);
+        pintar();
+    } else if (e.target.id === "pedidosoltar") {
+        estado.pedido = null;
+        estado.recepcion = [];
+        pintar();
+    }
+});
+
+document.addEventListener("ci:recibir-pedido", e => {
+    estado.pedido = e.detail;
+    estado.modo = "recibir";
+    estado.recepcion = [];
+    estado.ultimo = null;
+
+    if (estado.abierto) {
+        pintar();
+    } else {
+        abrir();
+    }
+});
+
+async function guardarPedido() {
+    const p = estado.pedido;
+    estado.guardando = true;
+    pintar();
+
+    try {
+        const r = await api("/pedidos/recibir", {
+            method: "POST",
+            body: JSON.stringify({
+                pedido_id: p.id,
+                items: estado.recepcion.map(x => ({ producto_id: x.pid, cantidad: x.qty }))
+            })
+        });
+
+        estado.pedido = null;
+        estado.recepcion = [];
+        await cargarDatos();
+        toast(r.faltantes.length === 0
+            ? `Pedido completo: ${r.unidades} unidades sumadas al stock`
+            : `Guardado. Faltó: ${r.faltantes.map(f => `${f.falta} de ${f.nombre}`).join(", ")}`);
+    } catch (error) {
+        toast(error.message);
+    } finally {
+        estado.guardando = false;
+        pintar();
     }
 }
 
@@ -306,7 +405,8 @@ el("poslista").onclick = e => {
 };
 
 el("posaccion").onclick = () =>
-    estado.modo === "vender" ? abrirCobro() : guardarRecepcion();
+    estado.modo === "vender" ? abrirCobro() :
+    estado.pedido ? guardarPedido() : guardarRecepcion();
 
 async function guardarRecepcion() {
     if (estado.recepcion.length === 0 || estado.guardando) {
@@ -494,25 +594,6 @@ el("listoseguir").onclick = () => {
     mostrar("poslisto", false);
     estado.ultimo = null;
 };
-
-// ---------------------------------------------------------------
-// Por acabarse
-// ---------------------------------------------------------------
-
-el("posalertas").onclick = () => {
-    const faltan = porAcabarse(products);
-
-    el("faltanlista").innerHTML = faltan.length === 0
-        ? '<p class="pos-vacio">Todo tiene stock suficiente.</p>'
-        : faltan.map(p => `
-            <div class="pos-fila">
-                <div class="pos-nombre"><b>${esc(p.name)}</b><small>Quedan ${p.stock}, mínimo ${p.min}</small></div>
-            </div>`).join("");
-
-    mostrar("posfaltan");
-};
-
-el("faltanvolver").onclick = () => mostrar("posfaltan", false);
 
 // ---------------------------------------------------------------
 // Código nuevo: crear el producto o registrarlo como caja
