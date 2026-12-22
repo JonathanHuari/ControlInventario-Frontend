@@ -101,6 +101,8 @@ function esErrorUnico(error) {
     return /UNIQUE constraint failed/i.test(String(error?.message));
 }
 
+const MEDIOS_PAGO = ["EFECTIVO", "YAPE", "PLIN", "TARJETA"];
+
 const productoConFecha = p => ({ ...p, created_at: fechaIso(p.created_at) });
 
 // ---------------------------------------------------------------
@@ -126,7 +128,7 @@ const server = http.createServer(async (req, res) => {
             return responder(res, 200, {
                 mensaje: "API Control de Inventario funcionando",
                 base_datos: "Turso",
-                version: "1.1.0"
+                version: "1.2.0"
             });
         }
 
@@ -531,6 +533,16 @@ const server = http.createServer(async (req, res) => {
             const datos = await leerBody(req);
             const items = Array.isArray(datos.items) ? datos.items : [];
 
+            // Fase 2: medio de pago y, en efectivo, con cuánto pagó el cliente
+            const medioPago = String(datos.medio_pago || "EFECTIVO").trim().toUpperCase();
+            const recibido = leerMonto(datos.recibido, "El monto recibido");
+
+            if (!MEDIOS_PAGO.includes(medioPago)) {
+                return responder(res, 400, {
+                    error: `Medio de pago inválido. Use ${MEDIOS_PAGO.join(", ")}`
+                });
+            }
+
             if (items.length === 0 || items.length > 100) {
                 return responder(res, 400, {
                     error: "La venta debe tener entre 1 y 100 productos"
@@ -609,9 +621,19 @@ const server = http.createServer(async (req, res) => {
                     lineas.reduce((suma, l) => suma + l.subtotal, 0) * 100
                 ) / 100;
 
+                // El monto recibido solo tiene sentido en efectivo
+                const recibidoEfectivo = medioPago === "EFECTIVO" ? recibido : null;
+
+                if (recibidoEfectivo !== null && recibidoEfectivo < total) {
+                    await tx.rollback();
+                    return responder(res, 400, {
+                        error: `El monto recibido no alcanza para el total de S/ ${total.toFixed(2)}`
+                    });
+                }
+
                 const venta = await tx.execute({
-                    sql: "INSERT INTO ventas (total) VALUES (?)",
-                    args: [total]
+                    sql: "INSERT INTO ventas (total, medio_pago, recibido) VALUES (?, ?, ?)",
+                    args: [total, medioPago, recibidoEfectivo]
                 });
 
                 const ventaId = Number(venta.lastInsertRowid);
@@ -642,7 +664,198 @@ const server = http.createServer(async (req, res) => {
                 return responder(res, 201, {
                     mensaje: "Venta registrada",
                     id: ventaId,
-                    total
+                    total,
+                    medio_pago: medioPago,
+                    recibido: recibidoEfectivo,
+                    vuelto: recibidoEfectivo === null
+                        ? null
+                        : Math.round((recibidoEfectivo - total) * 100) / 100
+                });
+            } catch (error) {
+                await tx.rollback();
+                throw error;
+            }
+        }
+
+        // -----------------------------------------------------------
+        // Empaques (Fase 2): código de una caja o paquete y sus unidades
+        // -----------------------------------------------------------
+
+        if (req.method === "GET" && ruta === "/api/empaques") {
+            const resultado = await db.execute(`
+                SELECT e.*, p.nombre AS producto
+                FROM empaques e
+                INNER JOIN productos p ON p.id = e.producto_id
+                ORDER BY e.id DESC
+            `);
+
+            return responder(
+                res,
+                200,
+                resultado.rows.map(e => ({
+                    ...e,
+                    created_at: fechaIso(e.created_at)
+                }))
+            );
+        }
+
+        // Registrar empaque: { producto_id, codigo, unidades }
+        if (req.method === "POST" && ruta === "/api/empaques") {
+            const datos = await leerBody(req);
+
+            const productoId = Number(datos.producto_id);
+            const codigo = normalizarCodigo(datos.codigo);
+            const unidades = Number(datos.unidades);
+
+            if (!Number.isInteger(productoId) || productoId <= 0 || !codigo) {
+                return responder(res, 400, {
+                    error: "Producto y código son obligatorios"
+                });
+            }
+
+            if (!Number.isInteger(unidades) || unidades < 2 || unidades > 1000) {
+                return responder(res, 400, {
+                    error: "Una caja debe traer entre 2 y 1000 unidades"
+                });
+            }
+
+            const producto = await db.execute({
+                sql: "SELECT id, activo FROM productos WHERE id = ?",
+                args: [productoId]
+            });
+
+            if (producto.rows.length === 0) {
+                return responder(res, 404, {
+                    error: "Producto no encontrado"
+                });
+            }
+
+            if (Number(producto.rows[0].activo) === 0) {
+                return responder(res, 409, {
+                    error: "El producto está desactivado"
+                });
+            }
+
+            // Un código no puede ser a la vez de un producto y de una caja
+            const usado = await db.execute({
+                sql: `SELECT 1 FROM productos WHERE UPPER(codigo) = ?
+                      UNION ALL
+                      SELECT 1 FROM empaques WHERE UPPER(codigo) = ?`,
+                args: [codigo, codigo]
+            });
+
+            if (usado.rows.length > 0) {
+                return responder(res, 409, {
+                    error: "Ese código ya pertenece a un producto o a otra caja"
+                });
+            }
+
+            try {
+                const resultado = await db.execute({
+                    sql: `INSERT INTO empaques (producto_id, codigo, unidades)
+                          VALUES (?, ?, ?)`,
+                    args: [productoId, codigo, unidades]
+                });
+
+                return responder(res, 201, {
+                    mensaje: "Caja registrada",
+                    id: Number(resultado.lastInsertRowid)
+                });
+            } catch (error) {
+                if (esErrorUnico(error)) {
+                    return responder(res, 409, {
+                        error: "Ese código ya pertenece a otra caja"
+                    });
+                }
+
+                throw error;
+            }
+        }
+
+        // -----------------------------------------------------------
+        // Recepción de mercadería (Fase 2): varias ENTRADAS en una sola
+        // transacción. { items: [{ producto_id, cantidad }] }
+        // -----------------------------------------------------------
+
+        if (req.method === "POST" && ruta === "/api/recepciones") {
+            const datos = await leerBody(req);
+            const items = Array.isArray(datos.items) ? datos.items : [];
+
+            if (items.length === 0 || items.length > 100) {
+                return responder(res, 400, {
+                    error: "La recepción debe tener entre 1 y 100 productos"
+                });
+            }
+
+            const cantidades = new Map();
+
+            for (const item of items) {
+                const productoId = Number(item?.producto_id);
+                const cantidad = Number(item?.cantidad);
+
+                if (
+                    !Number.isInteger(productoId) || productoId <= 0 ||
+                    !Number.isInteger(cantidad) || cantidad <= 0
+                ) {
+                    return responder(res, 400, {
+                        error: "Cada producto necesita un ID válido y una cantidad entera mayor que cero"
+                    });
+                }
+
+                cantidades.set(
+                    productoId,
+                    (cantidades.get(productoId) || 0) + cantidad
+                );
+            }
+
+            const tx = await db.transaction("write");
+
+            try {
+                let unidades = 0;
+
+                for (const [productoId, cantidad] of cantidades) {
+                    const resultado = await tx.execute({
+                        sql: "SELECT nombre, stock, activo FROM productos WHERE id = ?",
+                        args: [productoId]
+                    });
+
+                    const p = resultado.rows[0];
+
+                    if (!p) {
+                        await tx.rollback();
+                        return responder(res, 404, {
+                            error: `Producto ${productoId} no encontrado`
+                        });
+                    }
+
+                    if (Number(p.activo) === 0) {
+                        await tx.rollback();
+                        return responder(res, 409, {
+                            error: `${p.nombre} está desactivado`
+                        });
+                    }
+
+                    await tx.execute({
+                        sql: `INSERT INTO movimientos
+                              (producto_id, tipo, cantidad, observacion)
+                              VALUES (?, 'ENTRADA', ?, 'Recepción de mercadería')`,
+                        args: [productoId, cantidad]
+                    });
+
+                    await tx.execute({
+                        sql: "UPDATE productos SET stock = ? WHERE id = ?",
+                        args: [Number(p.stock) + cantidad, productoId]
+                    });
+
+                    unidades += cantidad;
+                }
+
+                await tx.commit();
+
+                return responder(res, 201, {
+                    mensaje: "Recepción registrada",
+                    productos: cantidades.size,
+                    unidades
                 });
             } catch (error) {
                 await tx.rollback();

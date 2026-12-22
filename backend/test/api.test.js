@@ -169,6 +169,161 @@ test("HU19: una venta guarda detalle, baja el stock y usa el precio de la base",
     assert.equal(demasiado.status, 400);
 });
 
+test("Fase 2: la venta guarda el medio de pago y el vuelto en efectivo", async () => {
+    const creado = await llamar("/productos", {
+        metodo: "POST",
+        cuerpo: {
+            codigo: "7751234000017",
+            nombre: "Leche evaporada 400 g",
+            categoria: "Abarrotes",
+            stock: 4,
+            stock_minimo: 10,
+            precio_venta: 4.2,
+            costo: 3.5
+        }
+    });
+
+    assert.equal(creado.status, 201);
+    const id = creado.datos.id;
+
+    const efectivo = await llamar("/ventas", {
+        metodo: "POST",
+        cuerpo: {
+            items: [{ producto_id: id, cantidad: 2 }],
+            medio_pago: "efectivo",
+            recibido: 10
+        }
+    });
+
+    assert.equal(efectivo.status, 201);
+    assert.equal(efectivo.datos.total, 8.4);
+    assert.equal(efectivo.datos.medio_pago, "EFECTIVO");
+    assert.equal(efectivo.datos.vuelto, 1.6);
+
+    const yape = await llamar("/ventas", {
+        metodo: "POST",
+        cuerpo: {
+            items: [{ producto_id: id, cantidad: 1 }],
+            medio_pago: "YAPE",
+            recibido: 50
+        }
+    });
+
+    assert.equal(yape.status, 201);
+    assert.equal(yape.datos.medio_pago, "YAPE");
+    assert.equal(yape.datos.recibido, null);
+
+    const ventas = await llamar("/ventas");
+    assert.equal(ventas.datos[0].medio_pago, "YAPE");
+    assert.equal(ventas.datos[1].recibido, 10);
+
+    const noAlcanza = await llamar("/ventas", {
+        metodo: "POST",
+        cuerpo: {
+            items: [{ producto_id: id, cantidad: 1 }],
+            medio_pago: "EFECTIVO",
+            recibido: 1
+        }
+    });
+
+    assert.equal(noAlcanza.status, 400);
+
+    const medioRaro = await llamar("/ventas", {
+        metodo: "POST",
+        cuerpo: { items: [{ producto_id: id, cantidad: 1 }], medio_pago: "TRUEQUE" }
+    });
+
+    assert.equal(medioRaro.status, 400);
+
+    // Sin medio de pago se mantiene el comportamiento anterior (efectivo)
+    const anterior = await llamar("/ventas", {
+        metodo: "POST",
+        cuerpo: { items: [{ producto_id: id, cantidad: 1 }] }
+    });
+
+    assert.equal(anterior.status, 201);
+    assert.equal(anterior.datos.medio_pago, "EFECTIVO");
+});
+
+test("Fase 2: una caja con código propio y recepción en una sola transacción", async () => {
+    const lista = await llamar("/productos");
+    const leche = lista.datos.find(p => p.codigo === "7751234000017");
+
+    const caja = await llamar("/empaques", {
+        metodo: "POST",
+        cuerpo: { producto_id: leche.id, codigo: "17751234000014", unidades: 12 }
+    });
+
+    assert.equal(caja.status, 201);
+
+    const empaques = await llamar("/empaques");
+    assert.equal(empaques.datos[0].unidades, 12);
+    assert.equal(empaques.datos[0].producto, "Leche evaporada 400 g");
+
+    const repetida = await llamar("/empaques", {
+        metodo: "POST",
+        cuerpo: { producto_id: leche.id, codigo: "17751234000014", unidades: 6 }
+    });
+
+    assert.equal(repetida.status, 409);
+
+    const codigoDeProducto = await llamar("/empaques", {
+        metodo: "POST",
+        cuerpo: { producto_id: leche.id, codigo: "arroz-1", unidades: 6 }
+    });
+
+    assert.equal(codigoDeProducto.status, 409);
+
+    const unaUnidad = await llamar("/empaques", {
+        metodo: "POST",
+        cuerpo: { producto_id: leche.id, codigo: "CAJA-1", unidades: 1 }
+    });
+
+    assert.equal(unaUnidad.status, 400);
+
+    const recepcion = await llamar("/recepciones", {
+        metodo: "POST",
+        cuerpo: {
+            items: [
+                { producto_id: leche.id, cantidad: 12 },
+                { producto_id: leche.id, cantidad: 12 }
+            ]
+        }
+    });
+
+    assert.equal(recepcion.status, 201);
+    assert.equal(recepcion.datos.unidades, 24);
+
+    const despues = await llamar("/productos");
+    assert.equal(
+        despues.datos.find(p => p.id === leche.id).stock,
+        leche.stock + 24
+    );
+
+    const movimientos = await llamar("/movimientos");
+    assert.equal(movimientos.datos[0].tipo, "ENTRADA");
+    assert.equal(movimientos.datos[0].cantidad, 24);
+
+    // Si un producto falla, no se suma nada
+    const fallida = await llamar("/recepciones", {
+        metodo: "POST",
+        cuerpo: {
+            items: [
+                { producto_id: leche.id, cantidad: 6 },
+                { producto_id: 9999, cantidad: 6 }
+            ]
+        }
+    });
+
+    assert.equal(fallida.status, 404);
+
+    const igual = await llamar("/productos");
+    assert.equal(
+        igual.datos.find(p => p.id === leche.id).stock,
+        leche.stock + 24
+    );
+});
+
 test("D3: no se aceptan movimientos ni ventas de productos desactivados", async () => {
     const lista = await llamar("/productos");
     const id = lista.datos[0].id;
@@ -194,6 +349,7 @@ test("D3: no se aceptan movimientos ni ventas de productos desactivados", async 
 });
 
 test("migraciones reversibles: down y up dejan la base igual", () => {
+    node("migrate.js", "down");
     node("migrate.js", "down");
     node("migrate.js", "down");
 
