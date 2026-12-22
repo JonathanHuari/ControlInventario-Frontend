@@ -1,0 +1,48 @@
+/* ===== Reporte del día o del mes (HU36, CDI-54) ===== */
+
+/* En el panel: el bloque con los dos botones */
+.pn-reporte-botones { display: flex; gap: 8px; flex-wrap: wrap }
+.pn-reporte-botones .pn-pedir { flex: 1 1 120px }
+.pn-reporte-botones .pn-pedir.claro { background: transparent; color: #fff; border: 1px solid #ffffff33 }
+.pn-reporte-botones .pn-pedir:disabled { opacity: .6 }
+
+/* La hoja solo existe para imprimir */
+.rpt { display: none }
+
+@page { size: A4; margin: 14mm 12mm }
+
+@media print {
+    html.imprimiendo, html.imprimiendo body { background: #fff !important; color: #111 !important; height: auto !important; overflow: visible !important }
+    html.imprimiendo body > *:not(#rpt) { display: none !important }
+    html.imprimiendo #rpt { display: block }
+
+    .rpt { font: 10.5pt/1.35 Inter, 'DM Sans', Arial, sans-serif; color: #111; -webkit-print-color-adjust: exact; print-color-adjust: exact }
+    .rpt h1 { margin: 2px 0; font: 700 18pt 'Space Grotesk', Arial, sans-serif; color: #111 }
+    .rpt h2 { margin: 14pt 0 5pt; font: 700 12pt 'Space Grotesk', Arial, sans-serif; color: #111; break-after: avoid }
+    .rpt p { margin: 0 }
+    .rpt section { break-inside: auto }
+
+    .rpt-cabeza { display: flex; justify-content: space-between; align-items: flex-end; gap: 12pt; padding-bottom: 8pt; border-bottom: 2pt solid #111 }
+    .rpt-negocio { font-weight: 700; font-size: 9pt; letter-spacing: .04em; text-transform: uppercase; color: #555 }
+    .rpt-generado { text-align: right; font-size: 8.5pt; color: #555 }
+
+    .rpt-resumen { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6pt; margin-top: 10pt; break-inside: avoid }
+    .rpt-resumen div { border: 1pt solid #ccc; border-radius: 6pt; padding: 6pt 8pt; display: flex; flex-direction: column; gap: 2pt }
+    .rpt-resumen div:first-child { background: #eef9d0; border-color: #b9d96a }
+    .rpt-resumen span { font-size: 8.5pt; color: #555 }
+    .rpt-resumen strong { font: 700 14pt 'Space Grotesk', Arial, sans-serif }
+
+    .rpt table { width: 100%; border-collapse: collapse; font-size: 9.5pt }
+    .rpt thead { display: table-header-group }
+    .rpt tr { break-inside: avoid }
+    .rpt th { text-align: left; font-weight: 700; font-size: 8.5pt; color: #444; background: #f1f2f4; border-bottom: 1pt solid #999; padding: 4pt 5pt }
+    .rpt td { padding: 3.5pt 5pt; border-bottom: .5pt solid #ddd; vertical-align: top }
+    .rpt tfoot td { font-weight: 700; border-top: 1pt solid #999; border-bottom: 0 }
+    .rpt .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums }
+    .rpt .codigo { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 8.5pt; color: #444 }
+    .rpt .negativo { color: #b42318; font-weight: 700 }
+    .rpt .vacio { color: #666; font-style: italic; text-align: center; padding: 8pt }
+
+    .rpt-nota { margin-top: 4pt !important; font-size: 8.5pt; color: #444 }
+    .rpt-pie { margin-top: 14pt; padding-top: 6pt; border-top: .5pt solid #ccc; font-size: 8pt; color: #777 }
+}
