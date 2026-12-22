@@ -12,6 +12,11 @@
 
 <body>
 
+    <!-- AVISO DE CONEXIÓN (arranque en frío de Render) -->
+    <div class="conexion hidden" id="conexion">
+        Conectando con el servidor… puede tardar unos segundos.
+    </div>
+
     <aside class="sidebar">
         <div class="brand">
             <b>CI</b>
@@ -28,6 +33,10 @@
 
             <button data-view="products">
                 ▤ Productos
+            </button>
+
+            <button data-view="sales">
+                ＄ Ventas
             </button>
 
             <button data-view="movements">
@@ -164,6 +173,7 @@
                                 <th>Producto</th>
                                 <th>Código</th>
                                 <th>Categoría</th>
+                                <th>Precio</th>
                                 <th>Stock</th>
                                 <th>Mínimo</th>
                                 <th>Estado</th>
@@ -206,6 +216,11 @@
 
                         <label>
                             Producto
+                            <input
+                                id="mpsearch"
+                                placeholder="Buscar por nombre o código"
+                                autocomplete="off"
+                            >
                             <select id="mp" required></select>
                         </label>
 
@@ -256,7 +271,7 @@
                         <table>
                             <thead>
                                 <tr>
-                                    <th>Fecha</th>
+                                    <th>Fecha y hora</th>
                                     <th>Producto</th>
                                     <th>Tipo</th>
                                     <th>Cant.</th>
@@ -268,6 +283,96 @@
                         </table>
                     </div>
 
+                </article>
+
+            </div>
+        </section>
+
+        <!-- VENTAS -->
+        <section id="sales" class="view hidden">
+
+            <div class="intro">
+                <div>
+                    <h2>Ventas</h2>
+                    <p>Arma la venta y regístrala; el stock baja solo.</p>
+                </div>
+            </div>
+
+            <div class="grid ventagrid">
+
+                <article class="panel">
+                    <h3>Nueva venta</h3>
+
+                    <form id="vform">
+                        <div class="agregar">
+                            <label>
+                                Producto
+                                <input
+                                    id="vpsearch"
+                                    placeholder="Buscar por nombre o código"
+                                    autocomplete="off"
+                                >
+                                <select id="vp"></select>
+                            </label>
+
+                            <label>
+                                Cantidad
+                                <input
+                                    id="vqty"
+                                    type="number"
+                                    min="1"
+                                    step="1"
+                                    value="1"
+                                >
+                            </label>
+
+                            <button type="button" class="secondary" id="vadd">
+                                Agregar
+                            </button>
+                        </div>
+
+                        <div class="tablewrap">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Producto</th>
+                                        <th>Cant.</th>
+                                        <th>Precio</th>
+                                        <th>Subtotal</th>
+                                        <th></th>
+                                    </tr>
+                                </thead>
+
+                                <tbody id="vcart"></tbody>
+                            </table>
+                        </div>
+
+                        <div class="total">
+                            <span>Total</span>
+                            <span id="vtotal">S/ 0.00</span>
+                        </div>
+
+                        <button class="primary">Registrar venta</button>
+                    </form>
+                </article>
+
+                <article class="panel">
+                    <h3>Ventas recientes</h3>
+
+                    <div class="tablewrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>N.º</th>
+                                    <th>Fecha y hora</th>
+                                    <th>Productos</th>
+                                    <th>Total</th>
+                                </tr>
+                            </thead>
+
+                            <tbody id="vtable"></tbody>
+                        </table>
+                    </div>
                 </article>
 
             </div>
@@ -346,6 +451,34 @@
                         min="0"
                         step="1"
                         value="5"
+                        required
+                    >
+                </label>
+
+            </div>
+
+            <div class="row">
+
+                <label>
+                    Precio de venta (S/)
+                    <input
+                        id="price"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value="0"
+                        required
+                    >
+                </label>
+
+                <label>
+                    Costo (S/)
+                    <input
+                        id="cost"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value="0"
                         required
                     >
                 </label>

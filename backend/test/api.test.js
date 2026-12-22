@@ -1,0 +1,205 @@
+// Pruebas de la API contra una base SQLite local temporal (no toca Turso).
+// Ejecutar desde la carpeta backend:  npm test
+const { test, before, after } = require("node:test");
+const assert = require("node:assert");
+const { execFileSync, spawn } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const carpeta = fs.mkdtempSync(path.join(os.tmpdir(), "inventario-test-"));
+const archivo = path.join(carpeta, "prueba.db");
+const PORT = 3900 + Math.floor(Math.random() * 90);
+const API = `http://127.0.0.1:${PORT}/api`;
+
+const env = {
+    ...process.env,
+    TURSO_DATABASE_URL: `file:${archivo}`,
+    TURSO_AUTH_TOKEN: "",
+    PORT: String(PORT)
+};
+
+const backend = path.join(__dirname, "..");
+const node = (...args) =>
+    execFileSync(process.execPath, args, { cwd: backend, env, stdio: "pipe" });
+
+let servidor;
+
+async function llamar(ruta, { metodo = "GET", cuerpo, crudo } = {}) {
+    const respuesta = await fetch(API + ruta, {
+        method: metodo,
+        headers: { "Content-Type": "application/json" },
+        body: crudo ?? (cuerpo ? JSON.stringify(cuerpo) : undefined)
+    });
+
+    return { status: respuesta.status, datos: await respuesta.json() };
+}
+
+before(async () => {
+    node("db-init.js");
+    node("migrate.js", "up");
+
+    servidor = spawn(process.execPath, ["server.js"], { cwd: backend, env });
+
+    for (let i = 0; i < 50; i++) {
+        try {
+            await fetch(API);
+            break;
+        } catch {
+            await new Promise(r => setTimeout(r, 100));
+        }
+    }
+});
+
+after(() => {
+    servidor?.kill();
+    fs.rmSync(carpeta, { recursive: true, force: true });
+});
+
+test("D5: JSON malformado responde 400", async () => {
+    const r = await llamar("/productos", {
+        metodo: "POST",
+        crudo: "{codigo:"
+    });
+
+    assert.equal(r.status, 400);
+    assert.equal(r.datos.error, "JSON inválido");
+});
+
+test("HU18 y D1/D2: precio, costo y código único sin importar mayúsculas", async () => {
+    const creado = await llamar("/productos", {
+        metodo: "POST",
+        cuerpo: {
+            codigo: "arroz-1",
+            nombre: "Arroz 1 kg",
+            categoria: "Abarrotes",
+            stock: 10,
+            stock_minimo: 2,
+            precio_venta: 4.5,
+            costo: 3.2
+        }
+    });
+
+    assert.equal(creado.status, 201);
+
+    const repetido = await llamar("/productos", {
+        metodo: "POST",
+        cuerpo: { codigo: "ARROZ-1", nombre: "Otro" }
+    });
+
+    assert.equal(repetido.status, 409);
+
+    const lista = await llamar("/productos");
+    const arroz = lista.datos.find(p => p.codigo === "ARROZ-1");
+
+    assert.equal(arroz.precio_venta, 4.5);
+    assert.equal(arroz.costo, 3.2);
+
+    const negativo = await llamar("/productos", {
+        metodo: "POST",
+        cuerpo: { codigo: "X1", nombre: "X", precio_venta: -1 }
+    });
+
+    assert.equal(negativo.status, 400);
+});
+
+test("D4: actualizar un ID inexistente responde 404", async () => {
+    const r = await llamar("/productos/actualizar", {
+        metodo: "POST",
+        cuerpo: { id: 9999, codigo: "NO", nombre: "No existe" }
+    });
+
+    assert.equal(r.status, 404);
+});
+
+test("movimientos: salida y ajuste actualizan el stock", async () => {
+    const lista = await llamar("/productos");
+    const id = lista.datos[0].id;
+
+    const salida = await llamar("/movimientos", {
+        metodo: "POST",
+        cuerpo: { producto_id: id, tipo: "SALIDA", cantidad: 1 }
+    });
+
+    assert.equal(salida.status, 201);
+    assert.equal(salida.datos.stock_actual, 9);
+
+    const ajuste = await llamar("/movimientos", {
+        metodo: "POST",
+        cuerpo: { producto_id: id, tipo: "AJUSTE", cantidad: 12 }
+    });
+
+    assert.equal(ajuste.status, 201);
+    assert.equal(ajuste.datos.stock_actual, 12);
+});
+
+test("D6: las fechas salen en ISO 8601 con zona UTC", async () => {
+    const r = await llamar("/movimientos");
+
+    assert.match(r.datos[0].created_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+});
+
+test("HU19: una venta guarda detalle, baja el stock y usa el precio de la base", async () => {
+    const lista = await llamar("/productos");
+    const arroz = lista.datos.find(p => p.codigo === "ARROZ-1");
+
+    const venta = await llamar("/ventas", {
+        metodo: "POST",
+        cuerpo: { items: [{ producto_id: arroz.id, cantidad: 2, precio: 0.01 }] }
+    });
+
+    assert.equal(venta.status, 201);
+    assert.equal(venta.datos.total, 9);
+
+    const despues = await llamar("/productos");
+    assert.equal(
+        despues.datos.find(p => p.id === arroz.id).stock,
+        arroz.stock - 2
+    );
+
+    const ventas = await llamar("/ventas");
+    assert.equal(ventas.datos[0].detalle.length, 1);
+    assert.equal(ventas.datos[0].detalle[0].precio_unitario, 4.5);
+
+    const demasiado = await llamar("/ventas", {
+        metodo: "POST",
+        cuerpo: { items: [{ producto_id: arroz.id, cantidad: 999 }] }
+    });
+
+    assert.equal(demasiado.status, 400);
+});
+
+test("D3: no se aceptan movimientos ni ventas de productos desactivados", async () => {
+    const lista = await llamar("/productos");
+    const id = lista.datos[0].id;
+
+    assert.equal((await llamar("/productos/desactivar", {
+        metodo: "POST",
+        cuerpo: { id }
+    })).status, 200);
+
+    const movimiento = await llamar("/movimientos", {
+        metodo: "POST",
+        cuerpo: { producto_id: id, tipo: "ENTRADA", cantidad: 5 }
+    });
+
+    assert.equal(movimiento.status, 409);
+
+    const venta = await llamar("/ventas", {
+        metodo: "POST",
+        cuerpo: { items: [{ producto_id: id, cantidad: 1 }] }
+    });
+
+    assert.equal(venta.status, 409);
+});
+
+test("migraciones reversibles: down y up dejan la base igual", () => {
+    node("migrate.js", "down");
+    node("migrate.js", "down");
+
+    const estado = node("migrate.js", "estado").toString();
+    assert.ok(!estado.includes("[x]"));
+
+    node("migrate.js", "up");
+    assert.ok(!node("migrate.js", "estado").toString().includes("[ ]"));
+});
