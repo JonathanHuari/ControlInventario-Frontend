@@ -196,7 +196,8 @@ test("la migración 006 se puede revertir y volver a aplicar", async () => {
     db.close();
     db = null;
     await new Promise(r => setTimeout(r, 200));
-    // 007 (clientes y fiado) va después: se revierte primero para llegar a la 006
+    // 007 (clientes y fiado) y 008 (código de barras) van después: se revierten primero
+    assert.match(node("migrate.js", "down").toString(), /008_codigo_barras/);
     assert.match(node("migrate.js", "down").toString(), /007_clientes/);
     const baja = node("migrate.js", "down").toString();
     assert.match(baja, /006_panel/);

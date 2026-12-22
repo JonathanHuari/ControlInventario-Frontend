@@ -106,6 +106,34 @@ function esErrorUnico(error) {
 }
 
 // FIADO (Fase 4, Jira E08): la venta se anota a la cuenta de un cliente
+// Código interno correlativo: PROD y tres dígitos, uno más que el mayor PROD
+// que exista (PROD014 -> PROD015). Otros formatos (PRB-001, J3) no cuentan.
+async function siguienteCodigo(cx) {
+    const resultado = await cx.execute(
+        "SELECT codigo FROM productos WHERE UPPER(codigo) LIKE 'PROD%'"
+    );
+
+    const mayor = resultado.rows.reduce((max, fila) => {
+        const m = /^PROD(\d+)$/i.exec(String(fila.codigo));
+        return m ? Math.max(max, Number(m[1])) : max;
+    }, 0);
+
+    return "PROD" + String(mayor + 1).padStart(3, "0");
+}
+
+// Un código (interno, de barras o de una caja) solo puede pertenecer a una cosa
+async function codigoEnUso(cx, codigo, excluirProducto = 0) {
+    const resultado = await cx.execute({
+        sql: `SELECT 1 FROM productos
+              WHERE (UPPER(codigo) = ? OR UPPER(codigo_barras) = ?) AND id <> ?
+              UNION ALL
+              SELECT 1 FROM empaques WHERE UPPER(codigo) = ?`,
+        args: [codigo, codigo, excluirProducto, codigo]
+    });
+
+    return resultado.rows.length > 0;
+}
+
 const MEDIOS_PAGO = ["EFECTIVO", "YAPE", "PLIN", "TARJETA", "FIADO"];
 
 const productoConFecha = p => ({ ...p, created_at: fechaIso(p.created_at) });
@@ -176,11 +204,19 @@ const server = http.createServer(async (req, res) => {
             );
         }
 
+        // Código interno que tendrá el próximo producto (para mostrarlo en la ficha)
+        if (req.method === "GET" && ruta === "/api/productos/siguiente-codigo") {
+            return responder(res, 200, { codigo: await siguienteCodigo(db) });
+        }
+
         // Registrar producto
         if (req.method === "POST" && ruta === "/api/productos") {
             const datos = await leerBody(req);
 
-            const codigo = normalizarCodigo(datos.codigo);
+            // El código interno se asigna solo si no se envía; el de barras es opcional
+            let codigo = normalizarCodigo(datos.codigo);
+            const automatico = !codigo;
+            const codigoBarras = normalizarCodigo(datos.codigo_barras) || null;
             const nombre = String(datos.nombre || "").trim();
             const categoria = String(datos.categoria || "").trim();
             const unidad = String(datos.unidad || "UND").trim();
@@ -189,9 +225,9 @@ const server = http.createServer(async (req, res) => {
             const precioVenta = leerMonto(datos.precio_venta, "El precio de venta") ?? 0;
             const costo = leerMonto(datos.costo, "El costo") ?? 0;
 
-            if (!codigo || !nombre) {
+            if (!nombre) {
                 return responder(res, 400, {
-                    error: "Código y nombre son obligatorios"
+                    error: "El nombre es obligatorio"
                 });
             }
 
@@ -210,51 +246,65 @@ const server = http.createServer(async (req, res) => {
             const reposicion = await prepararReposicion(db, datos, stockMinimo, ErrorHttp);
 
             // D1/D2: código repetido (sin importar mayúsculas) responde 409
-            const repetido = await db.execute({
-                sql: "SELECT id FROM productos WHERE UPPER(codigo) = ?",
-                args: [codigo]
-            });
-
-            if (repetido.rows.length > 0) {
+            if (!automatico && await codigoEnUso(db, codigo)) {
                 return responder(res, 409, {
                     error: "Código ya registrado, incluso en productos desactivados"
                 });
             }
 
-            try {
-                const resultado = await db.execute({
-                    sql: `
-                        INSERT INTO productos
-                        (codigo, nombre, categoria, unidad, stock,
-                         stock_minimo, precio_venta, costo)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    `,
-                    args: [
-                        codigo,
-                        nombre,
-                        categoria,
-                        unidad,
-                        stock,
-                        stockMinimo,
-                        precioVenta,
-                        costo
-                    ]
+            if (codigoBarras && await codigoEnUso(db, codigoBarras)) {
+                return responder(res, 409, {
+                    error: "Ese código de barras ya pertenece a otro producto o a una caja"
                 });
+            }
 
-                await aplicarReposicion(db, Number(resultado.lastInsertRowid), reposicion);
-
-                return responder(res, 201, {
-                    mensaje: "Producto registrado",
-                    id: Number(resultado.lastInsertRowid)
-                });
-            } catch (error) {
-                if (esErrorUnico(error)) {
-                    return responder(res, 409, {
-                        error: "Código ya registrado"
-                    });
+            // Si dos productos se crean a la vez, el segundo toma el correlativo siguiente
+            for (let intento = 0; ; intento++) {
+                if (automatico) {
+                    codigo = await siguienteCodigo(db);
                 }
 
-                throw error;
+                try {
+                    const resultado = await db.execute({
+                        sql: `
+                            INSERT INTO productos
+                            (codigo, codigo_barras, nombre, categoria, unidad, stock,
+                             stock_minimo, precio_venta, costo)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        `,
+                        args: [
+                            codigo,
+                            codigoBarras,
+                            nombre,
+                            categoria,
+                            unidad,
+                            stock,
+                            stockMinimo,
+                            precioVenta,
+                            costo
+                        ]
+                    });
+
+                    await aplicarReposicion(db, Number(resultado.lastInsertRowid), reposicion);
+
+                    return responder(res, 201, {
+                        mensaje: "Producto registrado",
+                        id: Number(resultado.lastInsertRowid),
+                        codigo
+                    });
+                } catch (error) {
+                    if (esErrorUnico(error) && automatico && intento < 3) {
+                        continue;
+                    }
+
+                    if (esErrorUnico(error)) {
+                        return responder(res, 409, {
+                            error: "Código ya registrado"
+                        });
+                    }
+
+                    throw error;
+                }
             }
         }
 
@@ -263,7 +313,10 @@ const server = http.createServer(async (req, res) => {
             const datos = await leerBody(req);
 
             const id = Number(datos.id);
-            const codigo = normalizarCodigo(datos.codigo);
+            // Sin código se conserva el actual; el de barras solo cambia si se envía
+            const codigo = normalizarCodigo(datos.codigo) || null;
+            const cambiaBarras = Object.hasOwn(datos, "codigo_barras");
+            const codigoBarras = normalizarCodigo(datos.codigo_barras) || null;
             const nombre = String(datos.nombre || "").trim();
             const categoria = String(datos.categoria || "").trim();
             const unidad = String(datos.unidad || "UND").trim();
@@ -272,7 +325,7 @@ const server = http.createServer(async (req, res) => {
             const precioVenta = leerMonto(datos.precio_venta, "El precio de venta");
             const costo = leerMonto(datos.costo, "El costo");
 
-            if (!Number.isInteger(id) || id <= 0 || !codigo || !nombre) {
+            if (!Number.isInteger(id) || id <= 0 || !nombre) {
                 return responder(res, 400, {
                     error: "Datos del producto inválidos"
                 });
@@ -286,14 +339,15 @@ const server = http.createServer(async (req, res) => {
 
             const reposicion = await prepararReposicion(db, datos, stockMinimo, ErrorHttp);
 
-            const repetido = await db.execute({
-                sql: "SELECT id FROM productos WHERE UPPER(codigo) = ? AND id <> ?",
-                args: [codigo, id]
-            });
-
-            if (repetido.rows.length > 0) {
+            if (codigo && await codigoEnUso(db, codigo, id)) {
                 return responder(res, 409, {
                     error: "Código ya registrado, incluso en productos desactivados"
+                });
+            }
+
+            if (codigoBarras && await codigoEnUso(db, codigoBarras, id)) {
+                return responder(res, 409, {
+                    error: "Ese código de barras ya pertenece a otro producto o a una caja"
                 });
             }
 
@@ -303,7 +357,8 @@ const server = http.createServer(async (req, res) => {
                 resultado = await db.execute({
                     sql: `
                         UPDATE productos
-                        SET codigo = ?,
+                        SET codigo = COALESCE(?, codigo),
+                            codigo_barras = CASE WHEN ? THEN ? ELSE codigo_barras END,
                             nombre = ?,
                             categoria = ?,
                             unidad = ?,
@@ -314,6 +369,8 @@ const server = http.createServer(async (req, res) => {
                     `,
                     args: [
                         codigo,
+                        cambiaBarras ? 1 : 0,
+                        codigoBarras,
                         nombre,
                         categoria,
                         unidad,
@@ -825,14 +882,7 @@ const server = http.createServer(async (req, res) => {
             }
 
             // Un código no puede ser a la vez de un producto y de una caja
-            const usado = await db.execute({
-                sql: `SELECT 1 FROM productos WHERE UPPER(codigo) = ?
-                      UNION ALL
-                      SELECT 1 FROM empaques WHERE UPPER(codigo) = ?`,
-                args: [codigo, codigo]
-            });
-
-            if (usado.rows.length > 0) {
+            if (await codigoEnUso(db, codigo)) {
                 return responder(res, 409, {
                     error: "Ese código ya pertenece a un producto o a otra caja"
                 });
