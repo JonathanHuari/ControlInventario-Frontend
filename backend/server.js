@@ -2,7 +2,7 @@ require("dotenv").config();
 
 const http = require("node:http");
 const { createClient } = require("@libsql/client");
-const { pendientes } = require("./migrate");
+const { subir } = require("./migrate");
 
 const PORT = process.env.PORT || 3000;
 
@@ -674,15 +674,10 @@ const server = http.createServer(async (req, res) => {
 });
 
 async function iniciar() {
-    const faltan = await pendientes(db);
-
-    if (faltan.length > 0) {
-        console.warn(
-            "Hay migraciones pendientes: " +
-            faltan.map(m => m.nombre).join(", ") +
-            ". Ejecuta: npm run migrate"
-        );
-    }
+    // Aplica las migraciones pendientes antes de aceptar solicitudes,
+    // así cada despliegue en Render deja la base al día por sí solo.
+    // Si una falla, el servidor no arranca y el despliegue queda marcado como fallido.
+    await subir(db);
 
     server.listen(PORT, "0.0.0.0", () => {
         console.log("==================================");

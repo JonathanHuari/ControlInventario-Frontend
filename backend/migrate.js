@@ -127,4 +127,4 @@ if (require.main === module) {
     main();
 }
 
-module.exports = { pendientes };
+module.exports = { pendientes, subir };

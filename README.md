@@ -9,13 +9,12 @@ cd backend
 npm install
 cp .env.example .env          # completa TURSO_DATABASE_URL y TURSO_AUTH_TOKEN
 node db-init.js               # solo en una base nueva: crea productos y movimientos
-npm run migrate               # aplica las migraciones pendientes
 npm start
 ```
 
 ## Migraciones
 
-Están en `backend/migrations/` y cada una tiene `up` y `down`.
+Están en `backend/migrations/` y cada una tiene `up` y `down`. El servidor aplica las pendientes cada vez que arranca, así que en Render basta con desplegar; también se pueden manejar a mano:
 
 ```bash
 npm run migrate:estado   # cuáles están aplicadas
