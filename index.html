@@ -17,40 +17,6 @@
         Conectando con el servidor… puede tardar unos segundos.
     </div>
 
-    <!-- INICIO DE SESIÓN -->
-    <section class="login hidden" id="login">
-        <article class="panel">
-            <div class="brand">
-                <b>CI</b>
-                <span>
-                    <strong>ControlInventario</strong>
-                    <small>Inicia sesión para continuar</small>
-                </span>
-            </div>
-
-            <form id="lform">
-                <label>
-                    Usuario
-                    <input id="lusuario" autocomplete="username" required>
-                </label>
-
-                <label>
-                    Contraseña
-                    <input
-                        id="lpassword"
-                        type="password"
-                        autocomplete="current-password"
-                        required
-                    >
-                </label>
-
-                <span class="error" id="lerror"></span>
-
-                <button class="primary">Ingresar</button>
-            </form>
-        </article>
-    </section>
-
     <aside class="sidebar">
         <div class="brand">
             <b>CI</b>
@@ -80,24 +46,14 @@
             <button data-view="alerts">
                 ♧ Alertas
             </button>
-
-            <button data-view="users" class="solo-admin">
-                ☺ Usuarios
-            </button>
         </nav>
 
-        <div class="userbox">
-            <div class="user">
-                <b id="uinicial">AD</b>
-                <span>
-                    <span id="unombre">Administrador</span>
-                    <small id="urol">Sistema de inventario</small>
-                </span>
-            </div>
-
-            <button class="secondary salir" id="salir">
-                Cerrar sesión
-            </button>
+        <div class="user">
+            <b>AD</b>
+            <span>
+                Administrador
+                <small>Sistema de inventario</small>
+            </span>
         </div>
     </aside>
 
@@ -109,7 +65,7 @@
                 <h1 id="title">Panel principal</h1>
             </div>
 
-            <button class="primary solo-admin" id="new">
+            <button class="primary" id="new">
                 ＋ Nuevo producto
             </button>
         </header>
@@ -192,7 +148,7 @@
                     <p>Registra y administra los artículos.</p>
                 </div>
 
-                <button class="primary solo-admin" id="add">
+                <button class="primary" id="add">
                     ＋ Registrar producto
                 </button>
             </div>
@@ -221,7 +177,7 @@
                                 <th>Stock</th>
                                 <th>Mínimo</th>
                                 <th>Estado</th>
-                                <th class="solo-admin">Acciones</th>
+                                <th>Acciones</th>
                             </tr>
                         </thead>
 
@@ -320,7 +276,6 @@
                                     <th>Tipo</th>
                                     <th>Cant.</th>
                                     <th>Motivo</th>
-                                    <th>Usuario</th>
                                 </tr>
                             </thead>
 
@@ -412,7 +367,6 @@
                                     <th>Fecha y hora</th>
                                     <th>Productos</th>
                                     <th>Total</th>
-                                    <th>Usuario</th>
                                 </tr>
                             </thead>
 
@@ -436,86 +390,6 @@
 
             <article class="panel" id="allalerts"></article>
 
-        </section>
-
-        <!-- USUARIOS (solo administrador) -->
-        <section id="users" class="view hidden solo-admin">
-
-            <div class="intro">
-                <div>
-                    <h2>Usuarios</h2>
-                    <p>
-                        Administrador: todo. Cajero: ventas, entradas y salidas,
-                        sin ver costos ni editar productos.
-                    </p>
-                </div>
-            </div>
-
-            <div class="grid movegrid">
-
-                <article class="panel">
-                    <h3>Nuevo usuario</h3>
-
-                    <form id="uform">
-                        <label>
-                            Nombre
-                            <input id="unuevo_nombre" required>
-                        </label>
-
-                        <label>
-                            Usuario
-                            <input
-                                id="unuevo_usuario"
-                                required
-                                pattern="[a-zA-Z0-9._-]{3,30}"
-                                autocomplete="off"
-                            >
-                        </label>
-
-                        <label>
-                            Contraseña (mínimo 8 caracteres)
-                            <input
-                                id="unuevo_password"
-                                type="password"
-                                minlength="8"
-                                required
-                                autocomplete="new-password"
-                            >
-                        </label>
-
-                        <label>
-                            Rol
-                            <select id="unuevo_rol">
-                                <option value="cajero">Cajero</option>
-                                <option value="admin">Administrador</option>
-                            </select>
-                        </label>
-
-                        <button class="primary">Crear usuario</button>
-                    </form>
-                </article>
-
-                <article class="panel">
-                    <h3>Cuentas</h3>
-
-                    <div class="tablewrap">
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>Nombre</th>
-                                    <th>Usuario</th>
-                                    <th>Rol</th>
-                                    <th>Estado</th>
-                                    <th>Acciones</th>
-                                </tr>
-                            </thead>
-
-                            <tbody id="utable"></tbody>
-                        </table>
-                    </div>
-                </article>
-
-            </div>
         </section>
 
         <footer>

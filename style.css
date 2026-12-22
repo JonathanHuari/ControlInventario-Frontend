@@ -5,13 +5,7 @@
 .ok{color:#127552}
 .alert small{color:#7a6048}
 
-/* ===== Fase 0: inicio de sesión, roles, ventas y usuarios ===== */
-body.rol-cajero .solo-admin{display:none!important}
-.login{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:#f6f7fb;padding:20px}
-.login .panel{width:min(380px,100%);margin:0}
-.login .brand{padding:0 0 20px}
-.login .error{color:#c13c50;font-size:12px;min-height:16px}
-.salir{margin-top:12px;width:100%}
+/* ===== Fase 0: aviso de conexión y ventas ===== */
 .conexion{position:fixed;top:0;left:0;right:0;z-index:30;background:#252941;color:white;text-align:center;padding:9px;font-size:12px}
 .ventagrid{grid-template-columns:1fr 1.2fr}
 .agregar{display:grid;grid-template-columns:1fr 90px auto;gap:8px;align-items:end}
@@ -19,5 +13,3 @@ body.rol-cajero .solo-admin{display:none!important}
 .quitar{border:0;background:transparent;color:#c13c50;cursor:pointer;font-size:16px}
 .detalle{white-space:normal;color:#686d82;font-size:11px}
 @media(max-width:650px){.agregar{grid-template-columns:1fr 70px}.agregar button{grid-column:1/-1}.ventagrid{grid-template-columns:1fr}}
-.userbox{margin-top:auto}
-@media(max-width:650px){.salir{padding:8px 2px;font-size:10px}}

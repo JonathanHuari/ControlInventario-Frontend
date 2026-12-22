@@ -5,7 +5,6 @@ module.exports = {
     up: [
         `CREATE TABLE ventas (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            usuario_id INTEGER NOT NULL,
             total REAL NOT NULL DEFAULT 0,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )`,

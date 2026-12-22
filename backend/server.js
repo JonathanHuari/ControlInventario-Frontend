@@ -2,13 +2,6 @@ require("dotenv").config();
 
 const http = require("node:http");
 const { createClient } = require("@libsql/client");
-const {
-    obtenerSecreto,
-    crearHash,
-    verificarPassword,
-    crearToken,
-    leerToken
-} = require("./auth");
 const { pendientes } = require("./migrate");
 
 const PORT = process.env.PORT || 3000;
@@ -16,8 +9,6 @@ const PORT = process.env.PORT || 3000;
 // Origen permitido para CORS (por ejemplo la URL del frontend).
 // Si no se define, se acepta cualquier origen como antes.
 const ORIGEN_PERMITIDO = process.env.CORS_ORIGIN || "*";
-
-const ROLES = ["admin", "cajero"];
 
 const db = createClient({
     url: process.env.TURSO_DATABASE_URL,
@@ -110,90 +101,7 @@ function esErrorUnico(error) {
     return /UNIQUE constraint failed/i.test(String(error?.message));
 }
 
-// El cajero no ve el costo de los productos
-function productoParaRol(p, rol) {
-    const producto = { ...p, created_at: fechaIso(p.created_at) };
-
-    if (rol !== "admin") {
-        delete producto.costo;
-    }
-
-    return producto;
-}
-
-const usuarioPublico = u => ({
-    id: Number(u.id),
-    usuario: u.usuario,
-    nombre: u.nombre,
-    rol: u.rol,
-    activo: Number(u.activo) !== 0,
-    created_at: fechaIso(u.created_at)
-});
-
-// ---------------------------------------------------------------
-// Autenticación
-// ---------------------------------------------------------------
-
-// Lee el token "Authorization: Bearer ..." y confirma que el usuario
-// sigue activo. Así un usuario desactivado pierde el acceso al instante.
-async function autenticar(req) {
-    const cabecera = String(req.headers.authorization || "");
-    const token = cabecera.startsWith("Bearer ") ? cabecera.slice(7) : "";
-    const datos = leerToken(token);
-
-    if (!datos) {
-        throw new ErrorHttp(401, "Inicia sesión para continuar");
-    }
-
-    const resultado = await db.execute({
-        sql: "SELECT * FROM usuarios WHERE id = ? AND activo = 1",
-        args: [datos.id]
-    });
-
-    if (resultado.rows.length === 0) {
-        throw new ErrorHttp(401, "Tu sesión ya no es válida");
-    }
-
-    return usuarioPublico(resultado.rows[0]);
-}
-
-function exigirRol(usuario, ...roles) {
-    if (!roles.includes(usuario.rol)) {
-        throw new ErrorHttp(403, "No tienes permiso para esta operación");
-    }
-}
-
-// Límite de intentos de inicio de sesión: 5 fallos seguidos
-// bloquean esa IP durante 15 minutos.
-const intentos = new Map();
-const MAX_INTENTOS = 5;
-const BLOQUEO_MS = 15 * 60 * 1000;
-
-function ipCliente(req) {
-    const reenviada = String(req.headers["x-forwarded-for"] || "");
-    return reenviada.split(",")[0].trim() || req.socket.remoteAddress || "";
-}
-
-function revisarBloqueo(ip) {
-    const registro = intentos.get(ip);
-
-    if (registro && registro.hasta > Date.now()) {
-        throw new ErrorHttp(429, "Demasiados intentos. Prueba en 15 minutos.");
-    }
-}
-
-function registrarFallo(ip) {
-    const registro = intentos.get(ip) || { fallos: 0, hasta: 0 };
-
-    registro.fallos += 1;
-
-    if (registro.fallos >= MAX_INTENTOS) {
-        registro.fallos = 0;
-        registro.hasta = Date.now() + BLOQUEO_MS;
-    }
-
-    intentos.set(ip, registro);
-}
+const productoConFecha = p => ({ ...p, created_at: fechaIso(p.created_at) });
 
 // ---------------------------------------------------------------
 // Servidor
@@ -202,7 +110,7 @@ function registrarFallo(ip) {
 const server = http.createServer(async (req, res) => {
     res.setHeader("Access-Control-Allow-Origin", ORIGEN_PERMITIDO);
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
 
     if (req.method === "OPTIONS") {
         res.writeHead(204);
@@ -213,57 +121,13 @@ const server = http.createServer(async (req, res) => {
     const ruta = url.pathname;
 
     try {
-        // Estado de la API (pública)
+        // Estado de la API
         if (req.method === "GET" && ruta === "/api") {
             return responder(res, 200, {
                 mensaje: "API Control de Inventario funcionando",
                 base_datos: "Turso",
                 version: "1.1.0"
             });
-        }
-
-        // Iniciar sesión (pública)
-        if (req.method === "POST" && ruta === "/api/auth/login") {
-            const ip = ipCliente(req);
-            revisarBloqueo(ip);
-
-            const datos = await leerBody(req);
-            const usuario = String(datos.usuario || "").trim().toLowerCase();
-            const password = String(datos.password || "");
-
-            const resultado = await db.execute({
-                sql: "SELECT * FROM usuarios WHERE usuario = ? AND activo = 1",
-                args: [usuario]
-            });
-
-            const encontrado = resultado.rows[0];
-
-            if (!encontrado || !verificarPassword(password, encontrado.password_hash)) {
-                registrarFallo(ip);
-
-                return responder(res, 401, {
-                    error: "Usuario o contraseña incorrectos"
-                });
-            }
-
-            intentos.delete(ip);
-
-            return responder(res, 200, {
-                token: crearToken(encontrado),
-                usuario: usuarioPublico(encontrado)
-            });
-        }
-
-        // Desde aquí todas las rutas exigen sesión iniciada
-        if (!ruta.startsWith("/api/")) {
-            return responder(res, 404, { error: "Ruta no encontrada" });
-        }
-
-        const yo = await autenticar(req);
-
-        // Usuario de la sesión actual
-        if (req.method === "GET" && ruta === "/api/auth/yo") {
-            return responder(res, 200, yo);
         }
 
         // -----------------------------------------------------------
@@ -281,14 +145,12 @@ const server = http.createServer(async (req, res) => {
             return responder(
                 res,
                 200,
-                resultado.rows.map(p => productoParaRol(p, yo.rol))
+                resultado.rows.map(productoConFecha)
             );
         }
 
-        // Registrar producto (solo admin)
+        // Registrar producto
         if (req.method === "POST" && ruta === "/api/productos") {
-            exigirRol(yo, "admin");
-
             const datos = await leerBody(req);
 
             const codigo = normalizarCodigo(datos.codigo);
@@ -364,10 +226,8 @@ const server = http.createServer(async (req, res) => {
             }
         }
 
-        // Actualizar producto (solo admin)
+        // Actualizar producto
         if (req.method === "POST" && ruta === "/api/productos/actualizar") {
-            exigirRol(yo, "admin");
-
             const datos = await leerBody(req);
 
             const id = Number(datos.id);
@@ -451,10 +311,8 @@ const server = http.createServer(async (req, res) => {
             });
         }
 
-        // Desactivar producto (solo admin)
+        // Desactivar producto
         if (req.method === "POST" && ruta === "/api/productos/desactivar") {
-            exigirRol(yo, "admin");
-
             const datos = await leerBody(req);
             const id = Number(datos.id);
 
@@ -490,11 +348,9 @@ const server = http.createServer(async (req, res) => {
                 SELECT
                     m.*,
                     p.nombre AS producto,
-                    p.codigo AS codigo_producto,
-                    u.nombre AS usuario
+                    p.codigo AS codigo_producto
                 FROM movimientos m
                 INNER JOIN productos p ON p.id = m.producto_id
-                LEFT JOIN usuarios u ON u.id = m.usuario_id
                 ORDER BY m.id DESC
             `);
 
@@ -509,7 +365,6 @@ const server = http.createServer(async (req, res) => {
         }
 
         // Registrar movimiento
-        // Admin y cajero registran entradas y salidas; solo admin hace ajustes.
         if (req.method === "POST" && ruta === "/api/movimientos") {
             const datos = await leerBody(req);
 
@@ -528,10 +383,6 @@ const server = http.createServer(async (req, res) => {
                 return responder(res, 400, {
                     error: "Tipo inválido. Use ENTRADA, SALIDA o AJUSTE"
                 });
-            }
-
-            if (tipo === "AJUSTE") {
-                exigirRol(yo, "admin");
             }
 
             if (
@@ -592,15 +443,14 @@ const server = http.createServer(async (req, res) => {
                 await tx.execute({
                     sql: `
                         INSERT INTO movimientos
-                        (producto_id, tipo, cantidad, observacion, usuario_id)
-                        VALUES (?, ?, ?, ?, ?)
+                        (producto_id, tipo, cantidad, observacion)
+                        VALUES (?, ?, ?, ?)
                     `,
                     args: [
                         productoId,
                         tipo,
                         cantidad,
-                        observacion,
-                        yo.id
+                        observacion
                     ]
                 });
 
@@ -635,20 +485,19 @@ const server = http.createServer(async (req, res) => {
             return responder(
                 res,
                 200,
-                resultado.rows.map(p => productoParaRol(p, yo.rol))
+                resultado.rows.map(productoConFecha)
             );
         }
 
         // -----------------------------------------------------------
-        // Ventas (admin y cajero)
+        // Ventas
         // -----------------------------------------------------------
 
         // Consultar ventas con su detalle (las 200 más recientes)
         if (req.method === "GET" && ruta === "/api/ventas") {
             const ventas = await db.execute(`
-                SELECT v.*, u.nombre AS usuario
+                SELECT v.*
                 FROM ventas v
-                LEFT JOIN usuarios u ON u.id = v.usuario_id
                 ORDER BY v.id DESC
                 LIMIT 200
             `);
@@ -761,8 +610,8 @@ const server = http.createServer(async (req, res) => {
                 ) / 100;
 
                 const venta = await tx.execute({
-                    sql: "INSERT INTO ventas (usuario_id, total) VALUES (?, ?)",
-                    args: [yo.id, total]
+                    sql: "INSERT INTO ventas (total) VALUES (?)",
+                    args: [total]
                 });
 
                 const ventaId = Number(venta.lastInsertRowid);
@@ -777,9 +626,9 @@ const server = http.createServer(async (req, res) => {
 
                     await tx.execute({
                         sql: `INSERT INTO movimientos
-                              (producto_id, tipo, cantidad, observacion, usuario_id, venta_id)
-                              VALUES (?, 'SALIDA', ?, ?, ?, ?)`,
-                        args: [l.productoId, l.cantidad, `Venta #${ventaId}`, yo.id, ventaId]
+                              (producto_id, tipo, cantidad, observacion, venta_id)
+                              VALUES (?, 'SALIDA', ?, ?, ?)`,
+                        args: [l.productoId, l.cantidad, `Venta #${ventaId}`, ventaId]
                     });
 
                     await tx.execute({
@@ -799,131 +648,6 @@ const server = http.createServer(async (req, res) => {
                 await tx.rollback();
                 throw error;
             }
-        }
-
-        // -----------------------------------------------------------
-        // Usuarios (solo admin)
-        // -----------------------------------------------------------
-
-        if (req.method === "GET" && ruta === "/api/usuarios") {
-            exigirRol(yo, "admin");
-
-            const resultado = await db.execute(
-                "SELECT * FROM usuarios ORDER BY id"
-            );
-
-            return responder(res, 200, resultado.rows.map(usuarioPublico));
-        }
-
-        // Crear usuario
-        if (req.method === "POST" && ruta === "/api/usuarios") {
-            exigirRol(yo, "admin");
-
-            const datos = await leerBody(req);
-            const usuario = String(datos.usuario || "").trim().toLowerCase();
-            const nombre = String(datos.nombre || "").trim();
-            const password = String(datos.password || "");
-            const rol = String(datos.rol || "");
-
-            if (!/^[a-z0-9._-]{3,30}$/.test(usuario) || !nombre) {
-                return responder(res, 400, {
-                    error: "Usuario (3 a 30 letras, números, punto o guion) y nombre son obligatorios"
-                });
-            }
-
-            if (password.length < 8) {
-                return responder(res, 400, {
-                    error: "La contraseña debe tener al menos 8 caracteres"
-                });
-            }
-
-            if (!ROLES.includes(rol)) {
-                return responder(res, 400, {
-                    error: "Rol inválido. Use admin o cajero"
-                });
-            }
-
-            try {
-                const resultado = await db.execute({
-                    sql: `
-                        INSERT INTO usuarios (usuario, nombre, password_hash, rol)
-                        VALUES (?, ?, ?, ?)
-                    `,
-                    args: [usuario, nombre, crearHash(password), rol]
-                });
-
-                return responder(res, 201, {
-                    mensaje: "Usuario creado",
-                    id: Number(resultado.lastInsertRowid)
-                });
-            } catch (error) {
-                if (esErrorUnico(error)) {
-                    return responder(res, 409, {
-                        error: "Ese nombre de usuario ya existe"
-                    });
-                }
-
-                throw error;
-            }
-        }
-
-        // Actualizar usuario: nombre, rol, activo y, si se envía, contraseña
-        if (req.method === "POST" && ruta === "/api/usuarios/actualizar") {
-            exigirRol(yo, "admin");
-
-            const datos = await leerBody(req);
-            const id = Number(datos.id);
-            const nombre = String(datos.nombre || "").trim();
-            const rol = String(datos.rol || "");
-            const activo = datos.activo === false || datos.activo === 0 ? 0 : 1;
-            const password = String(datos.password || "");
-
-            if (!Number.isInteger(id) || id <= 0 || !nombre || !ROLES.includes(rol)) {
-                return responder(res, 400, {
-                    error: "Datos del usuario inválidos"
-                });
-            }
-
-            if (password && password.length < 8) {
-                return responder(res, 400, {
-                    error: "La contraseña debe tener al menos 8 caracteres"
-                });
-            }
-
-            // Evita que el administrador se quede sin acceso a sí mismo
-            if (id === yo.id && (rol !== "admin" || activo === 0)) {
-                return responder(res, 400, {
-                    error: "No puedes quitarte el rol de administrador ni desactivarte"
-                });
-            }
-
-            const resultado = await db.execute({
-                sql: `
-                    UPDATE usuarios
-                    SET nombre = ?,
-                        rol = ?,
-                        activo = ?,
-                        password_hash = COALESCE(?, password_hash)
-                    WHERE id = ?
-                `,
-                args: [
-                    nombre,
-                    rol,
-                    activo,
-                    password ? crearHash(password) : null,
-                    id
-                ]
-            });
-
-            if (resultado.rowsAffected === 0) {
-                return responder(res, 404, {
-                    error: "Usuario no encontrado"
-                });
-            }
-
-            return responder(res, 200, {
-                mensaje: "Usuario actualizado"
-            });
         }
 
         return responder(res, 404, {
@@ -950,9 +674,6 @@ const server = http.createServer(async (req, res) => {
 });
 
 async function iniciar() {
-    // Sin AUTH_SECRET no se pueden firmar sesiones: mejor no arrancar
-    obtenerSecreto();
-
     const faltan = await pendientes(db);
 
     if (faltan.length > 0) {
