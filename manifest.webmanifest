@@ -1,0 +1,17 @@
+{
+    "name": "Control de Inventario",
+    "short_name": "Inventario",
+    "description": "Vende y recibe mercadería escaneando con la cámara del celular.",
+    "lang": "es-PE",
+    "start_url": "./",
+    "scope": "./",
+    "display": "standalone",
+    "orientation": "portrait",
+    "background_color": "#0e0f13",
+    "theme_color": "#0e0f13",
+    "icons": [
+        { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+        { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+        { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    ]
+}
