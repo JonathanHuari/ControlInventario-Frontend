@@ -9,7 +9,8 @@
 
 import {
     sugerido, multiploDe, maximoDe, pasoCantidad, textoCantidad, mensajePedido,
-    enlaceWhatsapp, normalizarWhatsapp, textoDias, CLAVES_DIAS, cantidadesRapidas
+    enlaceWhatsapp, normalizarWhatsapp, textoDias, CLAVES_DIAS, cantidadesRapidas,
+    historial, resumenPedido, ESTADOS_PEDIDO
 } from "./reponer-logica.js";
 
 const el = id => document.getElementById(id);
@@ -35,7 +36,9 @@ const rp = {
     ocupado: false,
     form: null,           // proveedor en edición { id, nombre, whatsapp, dias: Set }
     elegir: null,         // "orden:producto" cuya fila muestra las cantidades rápidas
-    guardados: new Map()  // cambios de cantidad que esperan guardarse (se agrupan)
+    guardados: new Map(), // cambios de cantidad que esperan guardarse (se agrupan)
+    otros: null,          // orden cuya tarjeta muestra "otros productos de este proveedor"
+    hist: { datos: null, cargando: false, estado: null, proveedor: null, abierto: null }
 };
 
 // ---------------------------------------------------------------
@@ -290,6 +293,11 @@ function recibir(orden) {
 
 function abrir(vista = "faltan", pendiente = null) {
     rp.vista = vista;
+
+    if (vista === "historial") {
+        cargarHistorial();
+    }
+
     rp.pendiente = pendiente;
     el("rp").classList.remove("hidden");
     document.documentElement.classList.add("rp-abierta");
@@ -363,7 +371,8 @@ function htmlFaltan() {
             <button type="button" class="rp-boton oscuro" data-ir-ordenes>Orden de compra${enPedido ? ` · ${enPedido}` : ""}</button>
         </div>
         ${htmlElegirProveedor()}
-        ${lista.length === 0 ? '<p class="rp-vacio">Todo tiene stock suficiente. Si igual quieres pedir algo, entra a Orden de compra y búscalo.</p>' : filas}`;
+        ${htmlBuscar()}
+        ${lista.length === 0 ? '<p class="rp-vacio">Todo tiene stock suficiente. Si igual quieres pedir algo, búscalo arriba.</p>' : filas}`;
 }
 
 function htmlLinea(o, i, editable) {
@@ -419,6 +428,7 @@ function htmlOrden(o) {
             </header>
             ${o.items.map(i => htmlLinea(o, i, borrador)).join("")}
             ${borrador ? `
+                ${htmlOtros(o)}
                 <details class="rp-vista">
                     <summary>Ver el mensaje</summary>
                     <p>${esc(mensajeDe(o))}</p>
@@ -434,7 +444,9 @@ function htmlOrden(o) {
         </article>`;
 }
 
-function htmlOrdenes() {
+// Buscador para pedir cualquier producto, aunque no esté bajo el mínimo.
+// Cada uno va a la orden de su proveedor (si no tiene, se pregunta a quién).
+function htmlBuscar() {
     const q = rp.busqueda.trim().toLowerCase();
     const resultados = q
         ? products
@@ -442,9 +454,9 @@ function htmlOrdenes() {
             .slice(0, 6)
         : [];
 
-    const buscar = `
+    return `
         <div class="rp-buscar">
-            <input id="rpbuscar" type="search" placeholder="Añadir otro producto: escribe su nombre" aria-label="Buscar un producto para añadir al pedido" autocomplete="off" value="${esc(rp.busqueda)}">
+            <input id="rpbuscar" type="search" placeholder="Pedir otro producto: escribe su nombre" aria-label="Buscar cualquier producto para añadirlo al pedido" autocomplete="off" value="${esc(rp.busqueda)}">
             ${resultados.map(p => {
                 const linea = lineaEnBorrador(p.id);
                 const prov = proveedorDe(p);
@@ -456,11 +468,38 @@ function htmlOrdenes() {
             }).join("")}
             ${q && resultados.length === 0 ? '<p class="rp-vacio">No encontré ese producto.</p>' : ""}
         </div>`;
+}
+
+// En cada orden en borrador: los demás productos de ese proveedor, a un toque.
+function htmlOtros(o) {
+    const abierta = rp.otros === o.id;
+    const enOrden = new Set(o.items.map(i => i.producto_id));
+    const otros = products
+        .filter(p => p.active && p.supplier === o.proveedor_id && !enOrden.has(p.id))
+        .sort((a, b) => a.name.localeCompare(b.name, "es"));
+
+    if (otros.length === 0) {
+        return "";
+    }
+
+    return `
+        <button type="button" class="rp-texto izquierda" data-otros="${o.id}" aria-expanded="${abierta}">+ Otro producto de ${esc(o.proveedor)} (${otros.length})</button>
+        ${abierta ? `
+            <div class="rp-rapidas" role="group" aria-label="Otros productos de ${esc(o.proveedor)}">
+                ${otros.slice(0, 24).map(p => `<button type="button" data-pedir="${p.id}">${esc(p.name)} <small>· hay ${p.stock}</small></button>`).join("")}
+            </div>` : ""}`;
+}
+
+function htmlOrdenes() {
+    const buscar = htmlBuscar();
 
     const b = borradores();
     const e = enviados();
 
     return `
+        <div class="rp-acciones">
+            <button type="button" class="rp-boton claro" data-ir-historial>Historial de pedidos</button>
+        </div>
         ${htmlElegirProveedor()}
         ${buscar}
         ${b.length === 0 && e.length === 0 ? '<p class="rp-vacio">Aún no hay pedidos. Toca + Pedido en lo que se está acabando, o busca arriba cualquier producto.</p>' : ""}
@@ -475,6 +514,94 @@ function htmlOrdenes() {
                 </button>`).join("")}
             <button type="button" class="rp-boton claro" data-nuevo-proveedor>+ Nuevo proveedor</button>
         </div>`;
+}
+
+// ---------------------------------------------------------------
+// Historial de pedidos
+// ---------------------------------------------------------------
+
+async function cargarHistorial() {
+    rp.hist.cargando = true;
+    pintar();
+
+    try {
+        rp.hist.datos = await api("/pedidos?limite=300");
+    } catch (error) {
+        toast(error.message);
+        rp.hist.datos = rp.hist.datos || [];
+    } finally {
+        rp.hist.cargando = false;
+        pintar();
+    }
+}
+
+const hora = f => new Date(f).toLocaleTimeString("es-PE", { hour: "numeric", minute: "2-digit" });
+const fechaHora = f => new Date(f).toLocaleString("es-PE", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+function htmlPedidoHistorial(p) {
+    const r = resumenPedido(p);
+    const abierto = rp.hist.abierto === p.id;
+    const recibido = p.estado === "RECIBIDO";
+    const cuando = p.recibido_at || p.enviado_at || p.created_at;
+
+    const detalle = abierto ? `
+        <div class="rp-detalle">
+            ${p.items.map(i => {
+                const falta = recibido ? Math.max(i.cantidad - (i.recibido || 0), 0) : 0;
+                return `
+                    <div class="rp-linea">
+                        <span>${esc(i.nombre)}</span>
+                        <span>${recibido ? `${i.recibido || 0} de ${i.cantidad}` : `${i.cantidad} und`}${falta ? ` <em>faltaron ${falta}</em>` : ""}</span>
+                    </div>`;
+            }).join("")}
+            <small class="rp-fechas">Armado ${esc(fechaHora(p.created_at))}${p.enviado_at ? ` · enviado ${esc(fechaHora(p.enviado_at))}` : ""}${p.recibido_at ? ` · recibido ${esc(fechaHora(p.recibido_at))}` : ""}</small>
+            ${p.estado === "BORRADOR" || p.estado === "ENVIADO" ? '<button type="button" class="rp-boton oscuro" data-ir-ordenes>Ir a la orden de compra</button>' : ""}
+        </div>` : "";
+
+    return `
+        <article class="rp-historia ${abierto ? "abierta" : ""}">
+            <button type="button" class="rp-historia-cabecera" data-historia="${p.id}" aria-expanded="${abierto}">
+                <span class="rp-avatar" aria-hidden="true">${esc(iniciales(p.proveedor))}</span>
+                <span class="rp-historia-texto">
+                    <b>${esc(p.proveedor)}</b>
+                    <small>${esc(hora(cuando))} · ${r.productos} ${r.productos === 1 ? "producto" : "productos"} · ${r.unidades} und${r.faltan ? ` · faltaron ${r.faltan}` : ""}</small>
+                </span>
+                <span class="rp-estado ${p.estado.toLowerCase()}">${ESTADOS_PEDIDO[p.estado] || esc(p.estado)}</span>
+            </button>
+            ${detalle}
+        </article>`;
+}
+
+function htmlHistorial() {
+    const h = rp.hist;
+
+    if (h.datos === null) {
+        return '<p class="rp-vacio">Cargando tus pedidos…</p>';
+    }
+
+    const filtrosEstado = [[null, "Todos"], ["RECIBIDO", "Recibidos"], ["ENVIADO", "Enviados"], ["BORRADOR", "Borradores"], ["CANCELADO", "Cancelados"]]
+        .map(([valor, texto]) => `<button type="button" data-hist-estado="${valor ?? ""}" aria-pressed="${h.estado === valor}" class="${h.estado === valor ? "on" : ""}">${texto}</button>`)
+        .join("");
+
+    const proveedores = [...new Map(h.datos.map(p => [p.proveedor_id, p.proveedor])).entries()];
+    const filtrosProveedor = proveedores.length > 1
+        ? `<div class="rp-rapidas" role="group" aria-label="Filtrar por proveedor">
+            <button type="button" data-hist-proveedor="" aria-pressed="${h.proveedor === null}" class="${h.proveedor === null ? "on" : ""}">Todos los proveedores</button>
+            ${proveedores.map(([id, nombre]) => `<button type="button" data-hist-proveedor="${id}" aria-pressed="${h.proveedor === id}" class="${h.proveedor === id ? "on" : ""}">${esc(nombre)}</button>`).join("")}
+           </div>`
+        : "";
+
+    const grupos = historial(h.datos, { estado: h.estado, proveedorId: h.proveedor });
+
+    return `
+        <div class="rp-rapidas" role="group" aria-label="Filtrar por estado">${filtrosEstado}</div>
+        ${filtrosProveedor}
+        ${grupos.length === 0
+            ? `<p class="rp-vacio">${h.datos.length === 0 ? "Aún no tienes pedidos." : "No hay pedidos con ese filtro."}</p>`
+            : grupos.map(g => `
+                <h3 class="rp-sub">${esc(g.etiqueta)}</h3>
+                ${g.pedidos.map(htmlPedidoHistorial).join("")}`).join("")}
+        ${h.cargando ? '<p class="rp-vacio">Actualizando…</p>' : ""}`;
 }
 
 const hayAgenda = () => "contacts" in navigator && typeof navigator.contacts?.select === "function";
@@ -511,7 +638,7 @@ function pintar() {
         return;
     }
 
-    const titulos = { faltan: "Por acabarse", ordenes: "Orden de compra", proveedor: rp.form?.id ? "Editar proveedor" : "Nuevo proveedor" };
+    const titulos = { faltan: "Por acabarse", ordenes: "Orden de compra", historial: "Historial de pedidos", proveedor: rp.form?.id ? "Editar proveedor" : "Nuevo proveedor" };
     el("rptitulo").textContent = titulos[rp.vista];
 
     // Conservar el foco del buscador mientras se escribe
@@ -521,6 +648,7 @@ function pintar() {
     el("rpcuerpo").innerHTML =
         rp.vista === "faltan" ? htmlFaltan() :
         rp.vista === "ordenes" ? htmlOrdenes() :
+        rp.vista === "historial" ? htmlHistorial() :
         htmlProveedor();
 
     if (escribiendo && el("rpbuscar")) {
@@ -530,8 +658,13 @@ function pintar() {
 }
 
 function irA(vista) {
-    rp.anterior = rp.vista === "proveedor" ? rp.anterior : rp.vista;
+    rp.anterior = rp.vista === "proveedor" || rp.vista === "historial" ? rp.anterior : rp.vista;
     rp.vista = vista;
+
+    if (vista === "historial") {
+        cargarHistorial();
+    }
+
     pintar();
     el("rpcuerpo").scrollTo({ top: 0 });
 }
@@ -607,7 +740,9 @@ async function elegirDeAgenda() {
 // ---------------------------------------------------------------
 
 el("rpvolver").onclick = () => {
-    if (rp.vista === "proveedor") {
+    if (rp.vista === "historial") {
+        irA(rp.anterior || "ordenes");
+    } else if (rp.vista === "proveedor") {
         rp.form = null;
         irA(rp.anterior || "ordenes");
     } else if (rp.vista === "ordenes" && rp.anterior === "faltan") {
@@ -634,6 +769,19 @@ el("rpcuerpo").addEventListener("click", e => {
     else if (d.olvidar !== undefined) { rp.pendiente = null; pintar(); }
     else if (d.nuevoProveedor !== undefined) abrirFormulario();
     else if (d.editarProveedor) abrirFormulario(suppliers.find(s => s.id === Number(d.editarProveedor)));
+    else if (d.irHistorial !== undefined) irA("historial");
+    else if (d.historia) {
+        const id = Number(d.historia);
+        rp.hist.abierto = rp.hist.abierto === id ? null : id;
+        pintar();
+    }
+    else if (d.histEstado !== undefined) { rp.hist.estado = d.histEstado || null; rp.hist.abierto = null; pintar(); }
+    else if (d.histProveedor !== undefined) { rp.hist.proveedor = d.histProveedor ? Number(d.histProveedor) : null; rp.hist.abierto = null; pintar(); }
+    else if (d.otros) {
+        const id = Number(d.otros);
+        rp.otros = rp.otros === id ? null : id;
+        pintar();
+    }
     else if (d.elegir) {
         rp.elegir = rp.elegir === d.elegir ? null : d.elegir;
         pintar();

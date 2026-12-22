@@ -80,3 +80,34 @@ test("faltantes y días de entrega", () => {
     assert.equal(textoDias("L,X,V"), "lunes, miércoles y viernes");
     assert.equal(textoDias(""), "");
 });
+
+import { resumenPedido, historial, etiquetaDia, fechaDePedido } from "../reponer-logica.js";
+
+const LIMA = "America/Lima";
+const ahora = new Date("2026-12-22T21:00:00Z"); // 22 dic, 4 p. m. en Lima
+
+const pedidos = [
+    { id: 1, proveedor_id: 1, estado: "RECIBIDO", created_at: "2026-12-20T15:00:00Z", enviado_at: "2026-12-20T16:00:00Z", recibido_at: "2026-12-22T15:00:00Z",
+      items: [{ cantidad: 24, recibido: 24 }, { cantidad: 12, recibido: 6 }] },
+    { id: 2, proveedor_id: 2, estado: "CANCELADO", created_at: "2026-12-22T03:00:00Z", enviado_at: null, recibido_at: null,
+      items: [{ cantidad: 5, recibido: null }] },
+    { id: 3, proveedor_id: 1, estado: "ENVIADO", created_at: "2026-12-19T15:00:00Z", enviado_at: "2026-12-19T20:00:00Z", recibido_at: null,
+      items: [{ cantidad: 10, recibido: null }] }
+];
+
+test("historial: resumen con faltantes solo cuando se recibió", () => {
+    assert.deepEqual(resumenPedido(pedidos[0]), { productos: 2, unidades: 36, llegaron: 30, faltan: 6 });
+    assert.deepEqual(resumenPedido(pedidos[2]), { productos: 1, unidades: 10, llegaron: 0, faltan: 0 });
+    assert.equal(fechaDePedido(pedidos[0]), "2026-12-22T15:00:00Z");
+});
+
+test("historial: agrupa por día en la hora de Lima, el más nuevo primero", () => {
+    // El pedido 2 se armó el 22 a las 03:00 UTC, que en Lima todavía es el 21: "Ayer"
+    const grupos = historial(pedidos, { ahora, zona: LIMA });
+    assert.deepEqual(grupos.map(g => [g.etiqueta, g.pedidos.map(p => p.id)]), [
+        ["Hoy", [1]], ["Ayer", [2]], ["sáb 19 dic", [3]]
+    ]);
+    assert.deepEqual(historial(pedidos, { estado: "CANCELADO", ahora, zona: LIMA }).map(g => g.pedidos[0].id), [2]);
+    assert.deepEqual(historial(pedidos, { proveedorId: 1, ahora, zona: LIMA }).flatMap(g => g.pedidos.map(p => p.id)), [1, 3]);
+    assert.equal(etiquetaDia("2026-12-01T15:00:00Z", ahora, LIMA), "mar 1 dic");
+});
