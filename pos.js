@@ -2,7 +2,7 @@
 // Se carga como módulo después de app.js y usa sus funciones globales
 // (api, cargarDatos, products, sales, money, esc, toast, open, view).
 
-import { Escaner, avisar } from "./escaner.js";
+import { Escaner, avisar, obtenerDetector } from "./escaner.js";
 import {
     resolverCodigo, esRepetido, sumar, cambiar, totalDe, unidadesDe,
     montosSugeridos, vuelto, masVendidos, ventasDeHoy, porAcabarse, normalizarCodigo
@@ -35,6 +35,11 @@ const estado = {
 
 const escaner = new Escaner(el("posvideo"), (codigo) => leer(codigo));
 
+// En el celular se empieza a preparar el lector apenas carga la página
+if (document.documentElement.classList.contains("pos-inicio")) {
+    obtenerDetector().catch(() => {});
+}
+
 // ---------------------------------------------------------------
 // Abrir y cerrar
 // ---------------------------------------------------------------
@@ -43,6 +48,7 @@ async function abrir() {
     estado.abierto = true;
     el("pos").classList.remove("hidden");
     document.documentElement.classList.add("pos-abierta");
+    document.documentElement.classList.remove("pos-inicio");
     pintar();
     cargarEmpaques();
     await encenderCamara();
@@ -52,9 +58,20 @@ function cerrar() {
     estado.abierto = false;
     escaner.detener();
     el("pos").classList.add("hidden");
-    document.documentElement.classList.remove("pos-abierta");
+    document.documentElement.classList.remove("pos-abierta", "pos-inicio");
     view("dashboard");
 }
+
+// Qué ve la persona mientras la cámara y el lector se preparan
+const ESTADOS = {
+    permiso: "Abriendo la cámara… Si el celular lo pide, toca Permitir.",
+    lector: "Preparando el lector de códigos…"
+};
+
+escaner.alEstado = paso => {
+    el("posestado").textContent = ESTADOS[paso] || "";
+    el("posestado").classList.toggle("hidden", !ESTADOS[paso]);
+};
 
 async function encenderCamara() {
     el("possincamara").classList.add("hidden");
@@ -62,6 +79,7 @@ async function encenderCamara() {
     try {
         await escaner.iniciar();
     } catch (error) {
+        el("posestado").classList.add("hidden");
         console.warn("Cámara no disponible:", error);
         el("possincamaratexto").textContent =
             error?.name === "NotAllowedError"
@@ -247,7 +265,9 @@ function pintar() {
     const lista = vender ? estado.carrito : estado.recepcion;
 
     el("poslista").innerHTML = lista.length === 0
-        ? `<p class="pos-vacio">${vender
+        ? `<p class="pos-vacio">${!estado.datosListos
+            ? "Conectando con el servidor para traer tus productos. La primera vez del día puede tardar hasta un minuto."
+            : vender
             ? "Apunta la cámara al código. Escanear el mismo producto otra vez suma uno; lo que se vende seguido está en los botones de arriba."
             : "Escanea cada caja tal como llega. Si su código ya está registrado, suma todas sus unidades de una vez."}</p>`
         : lista.map(x => {
