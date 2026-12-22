@@ -1,0 +1,88 @@
+/* ===== Fase 2 · Escáner primero ===== */
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700&display=swap');
+
+html.pos-abierta, html.pos-abierta body { overflow: hidden }
+.conexion { z-index: 70 }
+#toast { z-index: 80 }
+
+.pos { position: fixed; inset: 0; z-index: 40; background: #0e0f13; color: #0e0f13; font: 14px Inter, 'DM Sans', sans-serif; display: flex; justify-content: center }
+.pos-app { position: relative; width: min(100%, 480px); height: 100%; display: flex; flex-direction: column; overflow: hidden }
+.pos button { font: inherit; cursor: pointer }
+.pos button:disabled { opacity: .45; cursor: default }
+.pos svg { flex-shrink: 0 }
+
+/* Cámara */
+.pos-camara { position: relative; height: 46%; min-height: 300px; flex-shrink: 0; overflow: hidden; background: #0e0f13 }
+.pos-camara video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover }
+.pos-marco { position: absolute; left: 15%; right: 15%; top: 34%; height: 38%; border: 3px solid #fff; border-radius: 24px; box-shadow: 0 0 0 999px #0e0f1366; transition: border-color .15s, background .15s }
+.pos-marco.leido { border-color: #c6f432; background: #c6f43233 }
+.pos-marco.error { border-color: #ff8a3d; background: #ff8a3d33 }
+.pos-linea { position: absolute; left: 6%; right: 6%; top: 8%; height: 3px; border-radius: 2px; background: #c6f432; animation: posLinea 1.8s ease-in-out infinite alternate }
+@keyframes posLinea { from { top: 8% } to { top: 88% } }
+@media (prefers-reduced-motion: reduce) { .pos-linea { animation: none; top: 48% } }
+
+.pos-arriba { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; align-items: center; gap: 8px }
+.pos-chip, .pos-redondo { border: 0; background: #ffffff26; color: #fff; border-radius: 22px; height: 44px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px }
+.pos-redondo { width: 44px; padding: 0; justify-content: center; position: relative; margin-left: auto }
+.pos-badge { position: absolute; top: -4px; right: -4px; min-width: 20px; height: 20px; border-radius: 10px; background: #ff8a3d; color: #0e0f13; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; padding: 0 4px }
+.pos-modo { position: absolute; top: 66px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; padding: 4px; border-radius: 24px; background: #ffffff26 }
+.pos-modo button { height: 40px; padding: 0 20px; border: 0; border-radius: 20px; background: transparent; color: #fff; font-weight: 700 }
+.pos-modo button.on { background: #c6f432; color: #0e0f13 }
+.pos-pista { position: absolute; left: 0; right: 0; bottom: 76px; margin: 0; text-align: center; color: #fff; font-size: 13px; text-shadow: 0 1px 3px #000 }
+.pos-leido { position: absolute; top: 34%; left: 50%; transform: translate(-50%, -60%); max-width: 90%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #c6f432; color: #0e0f13; border-radius: 20px; padding: 8px 14px; font-weight: 700; pointer-events: none }
+.pos-leido.error { background: #ff8a3d }
+.pos-sincamara { position: absolute; left: 16px; right: 16px; top: 120px; background: #ffffffee; border-radius: 16px; padding: 14px; text-align: center; display: grid; gap: 10px; color: #0e0f13 }
+.pos-sincamara p { margin: 0; color: #3d414c; font-size: 13px }
+.pos-manual { position: absolute; left: 12px; right: 12px; bottom: 28px; display: flex; gap: 6px }
+.pos-manual input { flex: 1; height: 40px; border: 0; border-radius: 20px; padding: 0 14px; background: #ffffffe6; font: 14px Inter, sans-serif }
+.pos-manual button { height: 40px; border: 0; border-radius: 20px; padding: 0 14px; background: #ffffff26; color: #fff; font-weight: 600 }
+
+/* Hoja inferior */
+.pos-hoja { flex: 1; min-height: 0; background: #fff; border-radius: 24px 24px 0 0; margin-top: -18px; position: relative; display: flex; flex-direction: column; padding: 10px 16px 14px; gap: 10px }
+.pos-asa { align-self: center; width: 40px; height: 5px; border-radius: 3px; background: #d6d8de; flex-shrink: 0 }
+.pos-rapidos { display: flex; gap: 8px; overflow-x: auto; flex-shrink: 0 }
+.pos-rapidos:empty { display: none }
+.pos-rapidos button { flex-shrink: 0; height: 44px; padding: 0 14px; border-radius: 22px; border: 1px solid #d6d8de; background: #f4f5f7; color: #0e0f13; font-weight: 600; font-size: 13px }
+.pos-titulo { font: 700 17px 'Space Grotesk', sans-serif; margin: 0 }
+.pos-lista { flex: 1; min-height: 0; overflow: auto }
+.pos-vacio { margin: 18px 8px; text-align: center; color: #5b5f6b; line-height: 1.5 }
+.pos-fila { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid #eceef2 }
+.pos-cant { font: 700 18px 'Space Grotesk', sans-serif; min-width: 38px }
+.pos-nombre { flex: 1; min-width: 0 }
+.pos-nombre b { display: block; font-weight: 600 }
+.pos-nombre small { color: #5b5f6b; font-size: 12px }
+.pos-menos, .pos-mas { width: 44px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center }
+.pos-menos { border: 1px solid #d6d8de; background: #fff; color: #0e0f13 }
+.pos-mas { border: 0; background: #0e0f13; color: #fff }
+.pos-accion { flex-shrink: 0; height: 60px; border: 0; border-radius: 30px; background: #c6f432; color: #0e0f13; display: flex; align-items: center; justify-content: space-between; padding: 0 24px; font: 700 20px 'Space Grotesk', sans-serif }
+.pos-accion.centro { justify-content: center }
+.pos-accion.oscuro { background: #0e0f13; color: #fff }
+.pos-accion.verde { background: #12834a; color: #fff }
+
+/* Paneles que se abren encima */
+.pos-panel { position: absolute; inset: 0; z-index: 5; background: #f4f5f7; overflow: auto; padding: 16px 18px 20px; display: flex; flex-direction: column; gap: 14px }
+.pos-panel.oscuro { background: #0e0f13; color: #fff; align-items: center; justify-content: center; text-align: center }
+.pos-volver { align-self: flex-start; display: flex; align-items: center; gap: 6px; background: transparent; border: 0; color: inherit; font-weight: 600; padding: 10px 0 }
+.pos-sub { margin: 0; color: #5b5f6b; font-weight: 500 }
+.pos-total { font: 700 48px 'Space Grotesk', sans-serif; line-height: 1.1 }
+.pos-opciones { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px }
+.pos-opciones.cuatro { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+.pos-opcion { height: 52px; border: 2px solid #d6d8de; border-radius: 26px; background: #fff; color: #0e0f13; font-weight: 700; font-size: 15px }
+.pos-opcion.on { background: #c6f432; border-color: #c6f432 }
+.pos-caja { background: #fff; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 12px }
+.pos-caja p { margin: 0; color: #5b5f6b; font-weight: 600 }
+.pos-vuelto { display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid #eceef2; padding-top: 12px; font-weight: 600 }
+.pos-vuelto strong { font: 700 30px 'Space Grotesk', sans-serif }
+.pos-qr { width: 200px; height: 200px; object-fit: contain; align-self: center; border-radius: 12px; background: #f4f5f7 }
+.pos-secundario { align-self: center; border: 1px solid #d6d8de; background: #fff; border-radius: 22px; min-height: 44px; padding: 0 16px; display: inline-flex; align-items: center; font-weight: 600; cursor: pointer }
+.pos-check { width: 100px; height: 100px; border-radius: 50%; background: #c6f432; color: #0e0f13; display: flex; align-items: center; justify-content: center }
+.pos-panel h2 { font: 700 26px 'Space Grotesk', sans-serif; margin: 0 }
+.pos-panel.oscuro p { color: #c9ccd4; margin: 0 }
+.pos-elegir { display: flex; flex-direction: column; gap: 6px }
+.pos-elegir button { text-align: left; min-height: 48px; border: 1px solid #d6d8de; border-radius: 14px; background: #fff; padding: 8px 14px; color: #0e0f13 }
+.pos-elegir small { display: block; color: #5b5f6b }
+.pos-buscar { height: 44px; border: 1px solid #d6d8de; border-radius: 22px; padding: 0 16px; font: 14px Inter, sans-serif }
+.pos-paso { display: flex; align-items: center; justify-content: center; gap: 18px }
+.pos-paso strong { font: 700 40px 'Space Grotesk', sans-serif; min-width: 70px; text-align: center }
+
+@media (min-width: 700px) { .pos-app { border-left: 1px solid #ffffff1f; border-right: 1px solid #ffffff1f } }

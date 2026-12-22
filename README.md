@@ -28,10 +28,16 @@ Revertir `002_ventas` borra las ventas registradas.
 
 ```bash
 cd backend
-npm test
+npm test                                  # API, con una base SQLite temporal (no toca Turso)
+cd ..
+node --test test/pos-logica.test.mjs      # lógica del escáner (Fase 2)
 ```
 
-Las pruebas usan una base SQLite temporal en tu computadora; no tocan Turso.
+## Escáner (Fase 2)
+
+En el celular la app abre directo en la cámara. **Vender**: cada lectura suma una unidad, los botones de arriba suman lo más vendido y **Cobrar** pide solo el medio de pago y el billete con que pagan. **Recibir**: escanear el código de una caja suma todas sus unidades; un código que no existe se puede registrar como producto nuevo o como caja de un producto. Sin cámara se puede escribir el código o usar un lector USB.
+
+La cámara del navegador solo funciona en https (GitHub Pages lo es). El lector usa el `BarcodeDetector` del navegador cuando existe y, si no (iPhone), la copia de ZXing en `vendor/barcode-detector/`. La app se puede instalar en el celular desde el menú del navegador.
 
 ## Probar el frontend con el backend local
 

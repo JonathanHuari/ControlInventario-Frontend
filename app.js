@@ -141,6 +141,9 @@ async function cargarDatos() {
 
         render();
 
+        // Fase 2: avisa al escáner (pos.js) que hay datos nuevos
+        document.dispatchEvent(new Event("ci:datos"));
+
         return true;
     } catch (error) {
         console.error("Error al cargar datos:", error);
