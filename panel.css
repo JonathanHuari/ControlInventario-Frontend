@@ -1,0 +1,91 @@
+/* ===== Fase 4 · Entender: Tu bodega (mismo estilo que el escáner) ===== */
+html.pn-abierta, html.pn-abierta body { overflow: hidden }
+
+.pn { position: fixed; inset: 0; z-index: 55; background: #0e0f13; color: #fff; font: 14px Inter, 'DM Sans', sans-serif; display: flex; justify-content: center }
+.pn-app { width: min(100%, 480px); height: 100%; display: flex; flex-direction: column }
+.pn button { font: inherit; cursor: pointer }
+.pn h3 { margin: 0; font: 700 18px 'Space Grotesk', sans-serif; color: #fff }
+
+.pn-arriba { display: flex; align-items: center; gap: 10px; padding: 16px 16px 10px; flex-wrap: wrap }
+.pn-arriba h2 { margin: 0; font: 700 24px 'Space Grotesk', sans-serif; color: #fff }
+.pn-redondo { width: 44px; height: 44px; border-radius: 22px; border: 0; background: #ffffff26; color: #fff; display: flex; align-items: center; justify-content: center }
+.pn-periodos { margin-left: auto; display: flex; background: #ffffff14; border-radius: 22px; padding: 3px }
+.pn-periodos button { min-height: 38px; border: 0; border-radius: 19px; padding: 0 12px; background: transparent; color: #fff; font-weight: 600; font-size: 13px }
+.pn-periodos button.activo { background: #fff; color: #0e0f13 }
+
+.pn-cuerpo { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 16px 28px; display: flex; flex-direction: column; gap: 14px }
+
+.pn-hero { background: #c6f432; color: #0e0f13; border-radius: 26px; padding: 18px 18px 14px; display: flex; flex-direction: column; gap: 6px }
+.pn-hero.cargando { opacity: .6 }
+.pn-hero-titulo { font-weight: 600; font-size: 13px }
+.pn-hero-monto { font: 700 42px/1 'Space Grotesk', sans-serif }
+.pn-hero-fila { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.pn-ganancia { background: #0e0f13; color: #c6f432; border-radius: 14px; padding: 5px 10px; font-weight: 700; font-size: 13px }
+.pn-compara { font-size: 13px; font-weight: 600 }
+.pn-barras { display: flex; align-items: flex-end; gap: 3px; height: 64px; margin-top: 8px }
+.pn-barras span { flex: 1; background: #0e0f13; border-radius: 4px 4px 2px 2px; min-height: 3px }
+.pn-barras span.futuro { background: #0e0f1326 }
+.pn-barras span.ultima { background: #ff8a3d }
+.pn-eje { display: flex; justify-content: space-between; font-size: 11px; font-weight: 600; color: #3b4a0a }
+.pn-eje.claro { color: #a9adb8; padding-left: 20px }
+
+.pn-tarjetas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px }
+.pn-tarjeta { background: #1a1c23; color: #fff; border: 0; border-radius: 20px; padding: 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left }
+.pn-tarjeta span { color: #a9adb8; font-size: 12px }
+.pn-tarjeta strong { font: 700 22px 'Space Grotesk', sans-serif }
+.pn-tarjeta small { color: #c9ccd4; font-size: 12px }
+.pn .naranja { color: #ff8a3d }
+
+.pn-bloque { background: #1a1c23; border-radius: 22px; padding: 16px; display: flex; flex-direction: column; gap: 12px; scroll-margin-top: 8px }
+.pn-cabeza { display: flex; align-items: center; gap: 8px }
+.pn-chip { margin-left: auto; min-height: 36px; border-radius: 18px; border: 1px solid #ffffff33; background: transparent; color: #fff; padding: 0 12px; font-size: 12px; font-weight: 600 }
+.pn-nota { margin: -6px 0 0; color: #a9adb8; font-size: 12px }
+.pn-vacio { margin: 0; color: #a9adb8; line-height: 1.45 }
+.pn-texto { margin: 0; color: #c9ccd4; line-height: 1.45 }
+
+.pn-top { display: flex; flex-direction: column; gap: 5px }
+.pn-top-fila { display: flex; gap: 8px; font-size: 13px }
+.pn-top-fila span { margin-left: auto; color: #c9ccd4; white-space: nowrap }
+.pn-pista { height: 10px; border-radius: 5px; background: #ffffff12 }
+.pn-pista span { display: block; height: 10px; border-radius: 5px }
+.pn-pista .lima { background: #c6f432 }
+.pn-pista .naranja { background: #ff8a3d }
+
+.pn-apilada { display: flex; height: 22px; border-radius: 11px; overflow: hidden; gap: 3px }
+.pn-leyenda { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px }
+.pn-leyenda span { display: flex; align-items: center; gap: 6px }
+.pn-leyenda i { width: 10px; height: 10px; border-radius: 5px }
+.pn .efectivo { background: #c6f432 }
+.pn .yape { background: #b38cff }
+.pn .plin { background: #4fc3f7 }
+.pn .tarjeta { background: #ff8a3d }
+
+.pn-acaba { display: flex; align-items: center; gap: 10px; min-height: 48px }
+.pn-dias { width: 48px; height: 48px; border-radius: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; color: #0e0f13; flex-shrink: 0 }
+.pn-dias strong { font: 700 18px 'Space Grotesk', sans-serif }
+.pn-dias span { font-size: 10px; font-weight: 600 }
+.pn-dias.rojo { background: #ff5c5c }
+.pn-dias.ambar { background: #ffb020 }
+.pn-dias.verde { background: #3ddc84 }
+.pn-nombre { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px }
+.pn-nombre b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.pn-nombre small { color: #a9adb8; font-size: 12px }
+.pn-pedir { min-height: 44px; border-radius: 22px; border: 0; background: #c6f432; color: #0e0f13; padding: 0 14px; font-weight: 700; font-size: 13px; white-space: nowrap }
+.pn-puesto { color: #c6f432; font-size: 12px; font-weight: 700; white-space: nowrap }
+
+.pn-dormido { display: flex; gap: 8px; font-size: 13px; padding: 8px 0; border-top: 1px solid #ffffff14 }
+.pn-dormido span { margin-left: auto; color: #a9adb8; white-space: nowrap }
+
+.pn-calor { display: flex; flex-direction: column; gap: 3px }
+.pn-calor div { display: flex; gap: 3px; align-items: center }
+.pn-calor span { width: 14px; font-size: 11px; color: #a9adb8; flex-shrink: 0 }
+.pn-calor i { flex: 1; height: 16px; border-radius: 3px; background: #c6f432 }
+
+.pn-error { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 40px 12px; text-align: center; color: #c9ccd4 }
+
+.panel-entrada { display: flex; align-items: center; gap: 14px; width: 100%; margin: 18px 0 4px; padding: 16px 18px; border: 0; border-radius: 16px; background: #0e0f13; color: #fff; text-align: left; cursor: pointer; font: inherit }
+.panel-entrada strong { display: block; font: 700 16px 'Space Grotesk', sans-serif; color: #c6f432 }
+.panel-entrada small { color: #c9ccd4; font-size: 12px }
+.panel-entrada > span:last-child { margin-left: auto; font-size: 20px }
+
+@media (prefers-reduced-motion: reduce) { .pn-cuerpo { scroll-behavior: auto } }

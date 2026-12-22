@@ -4,6 +4,7 @@ const http = require("node:http");
 const { createClient } = require("@libsql/client");
 const { subir } = require("./migrate");
 const { manejarReponer, prepararReposicion, aplicarReposicion } = require("./reponer");
+const { manejarPanel } = require("./panel");
 
 const PORT = process.env.PORT || 3000;
 
@@ -129,8 +130,13 @@ const server = http.createServer(async (req, res) => {
             return responder(res, 200, {
                 mensaje: "API Control de Inventario funcionando",
                 base_datos: "Turso",
-                version: "1.3.0"
+                version: "1.4.0"
             });
+        }
+
+        // Fase 4: panel para entender el negocio (panel.js)
+        if (await manejarPanel(req, res, ruta, url, { db, responder, ErrorHttp })) {
+            return;
         }
 
         // Fase 3: proveedores y órdenes de compra (reponer.js)
@@ -593,7 +599,7 @@ const server = http.createServer(async (req, res) => {
 
                 for (const [productoId, cantidad] of cantidades) {
                     const resultado = await tx.execute({
-                        sql: `SELECT id, nombre, stock, activo, precio_venta
+                        sql: `SELECT id, nombre, stock, activo, precio_venta, costo
                               FROM productos WHERE id = ?`,
                         args: [productoId]
                     });
@@ -627,6 +633,9 @@ const server = http.createServer(async (req, res) => {
                         productoId,
                         cantidad,
                         precio,
+                        // Fase 4: el costo del momento, para que la ganancia no cambie
+                        // si después se edita el costo del producto
+                        costo: Number(p.costo) || 0,
                         subtotal: Math.round(precio * cantidad * 100) / 100,
                         nuevoStock: Number(p.stock) - cantidad
                     });
@@ -656,9 +665,9 @@ const server = http.createServer(async (req, res) => {
                 for (const l of lineas) {
                     await tx.execute({
                         sql: `INSERT INTO venta_detalle
-                              (venta_id, producto_id, cantidad, precio_unitario, subtotal)
-                              VALUES (?, ?, ?, ?, ?)`,
-                        args: [ventaId, l.productoId, l.cantidad, l.precio, l.subtotal]
+                              (venta_id, producto_id, cantidad, precio_unitario, subtotal, costo_unitario)
+                              VALUES (?, ?, ?, ?, ?, ?)`,
+                        args: [ventaId, l.productoId, l.cantidad, l.precio, l.subtotal, l.costo]
                     });
 
                     await tx.execute({
