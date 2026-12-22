@@ -1,6 +1,6 @@
 // Fase 2 y 3 · App instalable. Guarda los archivos de la app para que abra rápido
 // y funcione aunque Render esté despertando. Las llamadas a la API no se guardan.
-const CACHE = "ci-fase3-v1";
+const CACHE = "ci-fase3-v2";
 
 const ARCHIVOS = [
     "./",

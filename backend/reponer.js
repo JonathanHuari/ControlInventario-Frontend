@@ -182,6 +182,7 @@ async function pedidoDe(db, id, ErrorHttp) {
 
 async function manejarReponer(req, res, ruta, url, ctx) {
     const { db, responder, leerBody, ErrorHttp, fechaIso } = ctx;
+    const abiertos = () => leerPedidos(db, fechaIso, { estados: ESTADOS_ABIERTOS });
 
     // -----------------------------------------------------------
     // Proveedores (HU26)
@@ -319,92 +320,119 @@ async function manejarReponer(req, res, ruta, url, ctx) {
         return true;
     }
 
-    // Añadir un producto a la orden en borrador de su proveedor.
+    // Añadir productos a la orden en borrador de su proveedor (una por proveedor).
     // Si el proveedor no tiene una orden en borrador, se crea.
     // Si el producto ya está, se reemplaza la cantidad.
+    // Acepta uno ({ producto_id, cantidad }) o varios ({ items: [...] }) en una
+    // sola transacción: si uno falla, no se guarda ninguno.
+    // Responde las órdenes abiertas para que la app no tenga que volver a pedirlas.
     if (req.method === "POST" && ruta === "/api/pedidos/agregar") {
         const datos = await leerBody(req);
-        const productoId = Number(datos.producto_id);
-        const cantidad = Number(datos.cantidad);
+        const items = Array.isArray(datos.items)
+            ? datos.items
+            : [{ producto_id: datos.producto_id, cantidad: datos.cantidad }];
 
-        if (!idValido(productoId) || !Number.isInteger(cantidad) || cantidad <= 0 || cantidad > 100000) {
-            responder(res, 400, { error: "Producto y cantidad (entero mayor que cero) son obligatorios" });
+        if (items.length === 0 || items.length > 100) {
+            responder(res, 400, { error: "Envía entre 1 y 100 productos" });
             return true;
         }
 
+        for (const item of items) {
+            const cantidad = Number(item?.cantidad);
+
+            if (!idValido(item?.producto_id) || !Number.isInteger(cantidad) || cantidad <= 0 || cantidad > 100000) {
+                responder(res, 400, { error: "Producto y cantidad (entero mayor que cero) son obligatorios" });
+                return true;
+            }
+        }
+
         const tx = await db.transaction("write");
+        const agregados = [];
 
         try {
-            const producto = (await tx.execute({
-                sql: "SELECT nombre, activo, proveedor_id FROM productos WHERE id = ?",
-                args: [productoId]
-            })).rows[0];
+            for (const item of items) {
+                const productoId = Number(item.producto_id);
+                const cantidad = Number(item.cantidad);
 
-            if (!producto) {
-                await tx.rollback();
-                responder(res, 404, { error: "Producto no encontrado" });
-                return true;
-            }
+                const producto = (await tx.execute({
+                    sql: "SELECT nombre, activo, proveedor_id FROM productos WHERE id = ?",
+                    args: [productoId]
+                })).rows[0];
 
-            if (Number(producto.activo) === 0) {
-                await tx.rollback();
-                responder(res, 409, { error: `${producto.nombre} está desactivado` });
-                return true;
-            }
+                if (!producto) {
+                    await tx.rollback();
+                    responder(res, 404, { error: "Producto no encontrado" });
+                    return true;
+                }
 
-            const proveedorId = Number(producto.proveedor_id);
-            const proveedor = proveedorId
-                ? (await tx.execute({ sql: "SELECT nombre, activo FROM proveedores WHERE id = ?", args: [proveedorId] })).rows[0]
-                : null;
+                if (Number(producto.activo) === 0) {
+                    await tx.rollback();
+                    responder(res, 409, { error: `${producto.nombre} está desactivado` });
+                    return true;
+                }
 
-            if (!proveedor || Number(proveedor.activo) === 0) {
-                await tx.rollback();
-                responder(res, 409, { error: `${producto.nombre} no tiene un proveedor activo`, sin_proveedor: true });
-                return true;
-            }
+                const proveedorId = Number(producto.proveedor_id);
+                const proveedor = proveedorId
+                    ? (await tx.execute({ sql: "SELECT nombre, activo FROM proveedores WHERE id = ?", args: [proveedorId] })).rows[0]
+                    : null;
 
-            let pedido = (await tx.execute({
-                sql: "SELECT id FROM pedidos WHERE proveedor_id = ? AND estado = 'BORRADOR' ORDER BY id DESC LIMIT 1",
-                args: [proveedorId]
-            })).rows[0];
+                if (!proveedor || Number(proveedor.activo) === 0) {
+                    await tx.rollback();
+                    responder(res, 409, { error: `${producto.nombre} no tiene un proveedor activo`, sin_proveedor: true, producto_id: productoId });
+                    return true;
+                }
 
-            let pedidoId = pedido ? Number(pedido.id) : null;
-
-            if (!pedidoId) {
-                const r = await tx.execute({
-                    sql: "INSERT INTO pedidos (proveedor_id) VALUES (?)",
+                const pedido = (await tx.execute({
+                    sql: "SELECT id FROM pedidos WHERE proveedor_id = ? AND estado = 'BORRADOR' ORDER BY id DESC LIMIT 1",
                     args: [proveedorId]
-                });
-                pedidoId = Number(r.lastInsertRowid);
-            }
+                })).rows[0];
 
-            const existe = (await tx.execute({
-                sql: "SELECT id FROM pedido_detalle WHERE pedido_id = ? AND producto_id = ?",
-                args: [pedidoId, productoId]
-            })).rows[0];
+                let pedidoId = pedido ? Number(pedido.id) : null;
 
-            if (existe) {
-                await tx.execute({ sql: "UPDATE pedido_detalle SET cantidad = ? WHERE id = ?", args: [cantidad, Number(existe.id)] });
-            } else {
-                await tx.execute({
-                    sql: "INSERT INTO pedido_detalle (pedido_id, producto_id, cantidad) VALUES (?, ?, ?)",
-                    args: [pedidoId, productoId, cantidad]
-                });
+                if (!pedidoId) {
+                    const r = await tx.execute({
+                        sql: "INSERT INTO pedidos (proveedor_id) VALUES (?)",
+                        args: [proveedorId]
+                    });
+                    pedidoId = Number(r.lastInsertRowid);
+                }
+
+                const existe = (await tx.execute({
+                    sql: "SELECT id FROM pedido_detalle WHERE pedido_id = ? AND producto_id = ?",
+                    args: [pedidoId, productoId]
+                })).rows[0];
+
+                if (existe) {
+                    await tx.execute({ sql: "UPDATE pedido_detalle SET cantidad = ? WHERE id = ?", args: [cantidad, Number(existe.id)] });
+                } else {
+                    await tx.execute({
+                        sql: "INSERT INTO pedido_detalle (pedido_id, producto_id, cantidad) VALUES (?, ?, ?)",
+                        args: [pedidoId, productoId, cantidad]
+                    });
+                }
+
+                agregados.push({ pedido_id: pedidoId, proveedor: proveedor.nombre, ya_estaba: Boolean(existe) });
             }
 
             await tx.commit();
-
-            responder(res, existe ? 200 : 201, {
-                mensaje: `${producto.nombre} va en el pedido de ${proveedor.nombre}`,
-                pedido_id: pedidoId,
-                proveedor: proveedor.nombre,
-                ya_estaba: Boolean(existe)
-            });
-            return true;
         } catch (error) {
             await tx.rollback();
             throw error;
         }
+
+        const primero = agregados[0];
+
+        responder(res, agregados.some(a => !a.ya_estaba) ? 201 : 200, {
+            mensaje: agregados.length === 1
+                ? `Va en el pedido de ${primero.proveedor}`
+                : `${agregados.length} productos añadidos a sus pedidos`,
+            pedido_id: primero.pedido_id,
+            proveedor: primero.proveedor,
+            ya_estaba: primero.ya_estaba,
+            agregados,
+            pedidos: await abiertos()
+        });
+        return true;
     }
 
     // Cambiar la cantidad de un producto en un borrador; 0 lo quita.
@@ -443,7 +471,7 @@ async function manejarReponer(req, res, ruta, url, ctx) {
             await db.execute({ sql: "DELETE FROM pedidos WHERE id = ? AND estado = 'BORRADOR'", args: [Number(pedido.id)] });
         }
 
-        responder(res, 200, { mensaje: cantidad === 0 ? "Quitado del pedido" : "Cantidad actualizada", pedido_vacio: quedan === 0 });
+        responder(res, 200, { mensaje: cantidad === 0 ? "Quitado del pedido" : "Cantidad actualizada", pedido_vacio: quedan === 0, pedidos: await abiertos() });
         return true;
     }
 
@@ -472,7 +500,7 @@ async function manejarReponer(req, res, ruta, url, ctx) {
             args: [Number(pedido.id)]
         });
 
-        responder(res, 200, { mensaje: "Pedido marcado como enviado" });
+        responder(res, 200, { mensaje: "Pedido marcado como enviado", pedidos: await abiertos() });
         return true;
     }
 
@@ -486,7 +514,7 @@ async function manejarReponer(req, res, ruta, url, ctx) {
         }
 
         await db.execute({ sql: "UPDATE pedidos SET estado = 'CANCELADO' WHERE id = ?", args: [Number(pedido.id)] });
-        responder(res, 200, { mensaje: "Pedido cancelado" });
+        responder(res, 200, { mensaje: "Pedido cancelado", pedidos: await abiertos() });
         return true;
     }
 
@@ -567,7 +595,7 @@ async function manejarReponer(req, res, ruta, url, ctx) {
 
             await tx.commit();
 
-            responder(res, 200, { mensaje: "Pedido recibido", unidades, faltantes: falta });
+            responder(res, 200, { mensaje: "Pedido recibido", unidades, faltantes: falta, pedidos: await abiertos() });
             return true;
         } catch (error) {
             await tx.rollback();

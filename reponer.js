@@ -8,8 +8,8 @@
 // proveedor con toda la lista escrita. Cuando llega, "Ya llegó" lo recibe en el escáner.
 
 import {
-    sugerido, multiploDe, pasoCantidad, textoCantidad, mensajePedido,
-    enlaceWhatsapp, normalizarWhatsapp, textoDias, CLAVES_DIAS
+    sugerido, multiploDe, maximoDe, pasoCantidad, textoCantidad, mensajePedido,
+    enlaceWhatsapp, normalizarWhatsapp, textoDias, CLAVES_DIAS, cantidadesRapidas
 } from "./reponer-logica.js";
 
 const el = id => document.getElementById(id);
@@ -33,7 +33,9 @@ const rp = {
     empaques: [],
     cargaEmpaques: null,  // las cajas del escáner definen de cuánto en cuánto se pide
     ocupado: false,
-    form: null            // proveedor en edición { id, nombre, whatsapp, dias: Set }
+    form: null,           // proveedor en edición { id, nombre, whatsapp, dias: Set }
+    elegir: null,         // "orden:producto" cuya fila muestra las cantidades rápidas
+    guardados: new Map()  // cambios de cantidad que esperan guardarse (se agrupan)
 };
 
 // ---------------------------------------------------------------
@@ -66,9 +68,30 @@ async function cargarEmpaques() {
     }
 }
 
-async function recargar() {
-    await cargarDatos();
+// Para ir rápido, cada acción trae de vuelta solo lo que cambió:
+// las órdenes abiertas vienen en la misma respuesta de la API.
+function usarPedidos(r) {
+    if (Array.isArray(r?.pedidos)) {
+        orders = r.pedidos;
+    }
     pintar();
+}
+
+async function recargarPedidos() {
+    try {
+        orders = await api("/pedidos?estado=BORRADOR,ENVIADO");
+    } catch (error) {
+        toast(error.message);
+    }
+    pintar();
+}
+
+async function recargarProveedores() {
+    try {
+        suppliers = await api("/proveedores");
+    } catch (error) {
+        toast(error.message);
+    }
 }
 
 function pintarInsignias() {
@@ -109,7 +132,7 @@ async function agregar(pid, cantidad = null) {
         });
 
         toast(`${textoCantidad(cant, multiploDe(p, rp.empaques))} de ${p.name} en el pedido de ${r.proveedor}`);
-        await recargar();
+        usarPedidos(r);
     } catch (error) {
         toast(error.message);
     } finally {
@@ -131,18 +154,19 @@ async function agregarTodo() {
     try {
         await rp.cargaEmpaques;
 
-        for (const p of lista) {
-            await api("/pedidos/agregar", {
-                method: "POST",
-                body: JSON.stringify({ producto_id: p.id, cantidad: sugerido(p, rp.empaques) })
-            });
-        }
+        // Todos en una sola llamada
+        const r = await api("/pedidos/agregar", {
+            method: "POST",
+            body: JSON.stringify({
+                items: lista.map(p => ({ producto_id: p.id, cantidad: sugerido(p, rp.empaques) }))
+            })
+        });
 
         toast(`${lista.length} ${lista.length === 1 ? "producto añadido" : "productos añadidos"} a sus pedidos`);
-        await recargar();
+        usarPedidos(r);
     } catch (error) {
         toast(error.message);
-        await recargar();
+        await recargarPedidos();
     } finally {
         rp.ocupado = false;
         pintar();
@@ -163,28 +187,72 @@ async function asignar(pid, proveedorId) {
         }
 
         rp.pendiente = null;
+        recargarProveedores().then(pintar);   // al día el conteo de productos por proveedor
         await agregar(pid);
     } catch (error) {
         toast(error.message);
     }
 }
 
-async function cambiarCantidad(orden, pid, cantidad) {
-    try {
-        await api("/pedidos/cantidad", {
-            method: "POST",
-            body: JSON.stringify({ pedido_id: orden, producto_id: pid, cantidad })
-        });
-        await recargar();
-    } catch (error) {
-        toast(error.message);
+// La cantidad cambia en pantalla al instante; se guarda medio segundo después
+// del último toque, así varios toques seguidos van en una sola llamada.
+function cambiarCantidad(orden, pid, cantidad) {
+    const o = orders.find(x => x.id === orden);
+    const item = o?.items.find(i => i.producto_id === pid);
+
+    if (!item) {
+        return;
     }
+
+    if (cantidad === 0) {
+        o.items = o.items.filter(i => i !== item);
+        orders = orders.filter(x => x.items.length > 0);
+        rp.elegir = null;
+    } else {
+        item.cantidad = cantidad;
+    }
+
+    pintar();
+
+    const clave = `${orden}:${pid}`;
+    const previo = rp.guardados.get(clave);
+    clearTimeout(previo?.temporizador);
+
+    const guardar = async () => {
+        rp.guardados.delete(clave);
+
+        try {
+            const r = await api("/pedidos/cantidad", {
+                method: "POST",
+                body: JSON.stringify({ pedido_id: orden, producto_id: pid, cantidad })
+            });
+
+            // Si mientras tanto se tocó otra cantidad, no se pisa lo que se ve
+            if (rp.guardados.size === 0) {
+                usarPedidos(r);
+            }
+        } catch (error) {
+            toast(error.message);
+            await recargarPedidos();
+        }
+    };
+
+    rp.guardados.set(clave, { guardar, temporizador: setTimeout(guardar, 500) });
+}
+
+// Antes de enviar, guardar ya lo que falte
+async function guardarPendientes() {
+    const pendientes = [...rp.guardados.values()];
+
+    pendientes.forEach(p => clearTimeout(p.temporizador));
+    await Promise.all(pendientes.map(p => p.guardar()));
 }
 
 async function marcarEnviado(orden) {
     try {
-        await api("/pedidos/enviar", { method: "POST", body: JSON.stringify({ pedido_id: orden }) });
-        await recargar();
+        await guardarPendientes();
+        const r = await api("/pedidos/enviar", { method: "POST", body: JSON.stringify({ pedido_id: orden }) });
+        usarPedidos(r);
         toast("Pedido marcado como enviado. Cuando llegue, toca Ya llegó.");
     } catch (error) {
         toast(error.message);
@@ -197,8 +265,9 @@ async function cancelar(orden) {
     }
 
     try {
-        await api("/pedidos/cancelar", { method: "POST", body: JSON.stringify({ pedido_id: orden }) });
-        await recargar();
+        await guardarPendientes();
+        const r = await api("/pedidos/cancelar", { method: "POST", body: JSON.stringify({ pedido_id: orden }) });
+        usarPedidos(r);
     } catch (error) {
         toast(error.message);
     }
@@ -224,7 +293,12 @@ function abrir(vista = "faltan", pendiente = null) {
     rp.pendiente = pendiente;
     el("rp").classList.remove("hidden");
     document.documentElement.classList.add("rp-abierta");
-    rp.cargaEmpaques = cargarEmpaques().then(pintar);
+    // Las cajas se piden una vez; después se actualizan sin hacer esperar
+    if (!rp.cargaEmpaques) {
+        rp.cargaEmpaques = cargarEmpaques().then(pintar);
+    } else {
+        cargarEmpaques().then(pintar);
+    }
     pintar();
 }
 
@@ -267,7 +341,7 @@ function htmlFaltan() {
     const filas = lista.map(p => {
         const prov = proveedorDe(p);
         const linea = lineaEnBorrador(p.id);
-        const barra = Math.max(6, Math.min(100, Math.round(100 * p.stock / Math.max(p.min * 3, 1))));
+        const barra = Math.max(6, Math.min(100, Math.round(100 * p.stock / maximoDe(p))));
         const boton = linea
             ? `<button type="button" class="rp-en" data-ir-ordenes>${ICONO.check} En el pedido</button>`
             : `<button type="button" class="rp-mas" data-pedir="${p.id}" ${rp.ocupado ? "disabled" : ""}>+ Pedido</button>`;
@@ -295,22 +369,29 @@ function htmlFaltan() {
 function htmlLinea(o, i, editable) {
     const p = pby(i.producto_id);
     const m = p ? multiploDe(p, rp.empaques) : 1;
+    const clave = `${o.id}:${i.producto_id}`;
+    const abierta = editable && rp.elegir === clave;
+    const rapidas = abierta ? cantidadesRapidas(m, p ? sugerido(p, rp.empaques) : i.cantidad) : [];
 
     return `
-        <div class="rp-fila">
+        <div class="rp-fila ${abierta ? "abierta" : ""}">
             <div class="rp-nombre">
                 <b>${esc(i.nombre)}</b>
                 <small>Hay ${p ? p.stock : i.stock}${p ? `, mínimo ${p.min}` : ""}</small>
             </div>
             ${editable ? `
                 <div class="rp-paso">
-                    <button type="button" data-cant="${o.id}:${i.producto_id}:${pasoCantidad(i.cantidad, m, -1)}" aria-label="Pedir menos de ${esc(i.nombre)}" ${i.cantidad <= m ? "disabled" : ""}>${ICONO.menos}</button>
-                    <strong>${textoCantidad(i.cantidad, m)}</strong>
-                    <button type="button" class="lima" data-cant="${o.id}:${i.producto_id}:${pasoCantidad(i.cantidad, m, 1)}" aria-label="Pedir más de ${esc(i.nombre)}">${ICONO.mas}</button>
-                    <button type="button" class="quitar" data-cant="${o.id}:${i.producto_id}:0" aria-label="Quitar ${esc(i.nombre)} del pedido">${ICONO.quitar}</button>
+                    <button type="button" data-cant="${clave}:${pasoCantidad(i.cantidad, m, -1)}" aria-label="Pedir menos de ${esc(i.nombre)}" ${i.cantidad <= m ? "disabled" : ""}>${ICONO.menos}</button>
+                    <button type="button" class="rp-valor" data-elegir="${clave}" aria-expanded="${abierta}" aria-label="Elegir otra cantidad de ${esc(i.nombre)}">${textoCantidad(i.cantidad, m)}</button>
+                    <button type="button" class="lima" data-cant="${clave}:${pasoCantidad(i.cantidad, m, 1)}" aria-label="Pedir más de ${esc(i.nombre)}">${ICONO.mas}</button>
                 </div>`
             : `<strong class="rp-cant">${textoCantidad(i.cantidad, m)}</strong>`}
-        </div>`;
+        </div>
+        ${abierta ? `
+            <div class="rp-rapidas" role="group" aria-label="Cantidades para ${esc(i.nombre)}">
+                ${rapidas.map(n => `<button type="button" data-cant="${clave}:${n}" class="${n === i.cantidad ? "on" : ""}" aria-pressed="${n === i.cantidad}">${m > 1 ? `${n / m} ${n / m === 1 ? "caja" : "cajas"}` : n}</button>`).join("")}
+                <button type="button" class="quitar" data-cant="${clave}:0">Quitar</button>
+            </div>` : ""}`;
 }
 
 function mensajeDe(o) {
@@ -490,7 +571,8 @@ async function guardarProveedor() {
         rp.form = null;
         rp.vista = rp.anterior || "ordenes";
         rp.ocupado = false;
-        await recargar();
+        await recargarProveedores();
+        pintar();
 
         if (pendiente) {
             await asignar(pendiente, nuevoId);
@@ -552,6 +634,10 @@ el("rpcuerpo").addEventListener("click", e => {
     else if (d.olvidar !== undefined) { rp.pendiente = null; pintar(); }
     else if (d.nuevoProveedor !== undefined) abrirFormulario();
     else if (d.editarProveedor) abrirFormulario(suppliers.find(s => s.id === Number(d.editarProveedor)));
+    else if (d.elegir) {
+        rp.elegir = rp.elegir === d.elegir ? null : d.elegir;
+        pintar();
+    }
     else if (d.cant) {
         const [orden, pid, cantidad] = d.cant.split(":").map(Number);
         cambiarCantidad(orden, pid, cantidad);
@@ -573,7 +659,8 @@ el("rpcuerpo").addEventListener("click", e => {
         }).then(async () => {
             rp.form = null;
             rp.vista = "ordenes";
-            await recargar();
+            await recargarProveedores();
+            await recargarPedidos();
             toast(Number(d.valor) ? "Proveedor activado" : "Proveedor desactivado; sus productos quedan sin proveedor");
         }).catch(error => toast(error.message));
     }

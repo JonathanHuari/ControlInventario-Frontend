@@ -1,0 +1,19 @@
+# CDI-25: Render (plan gratis) apaga la API tras 15 minutos sin visitas y tarda
+# cerca de un minuto en despertarla. Esta visita cada 10 minutos la mantiene
+# despierta de 7 a. m. a 11:59 p. m. hora de Lima (12:00 a 04:59 UTC).
+name: Mantener despierta la API
+
+on:
+  schedule:
+    - cron: "*/10 0-4,12-23 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  despertar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Visitar la API
+        run: curl --silent --show-error --max-time 90 --retry 2 https://control-inventario-api-3afl.onrender.com/api

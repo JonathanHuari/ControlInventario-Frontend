@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-    maximoDe, multiploDe, sugerido, pasoCantidad, textoCantidad,
+    maximoDe, multiploDe, sugerido, pasoCantidad, textoCantidad, cantidadesRapidas,
     normalizarWhatsapp, mensajePedido, enlaceWhatsapp, faltantes, textoDias
 } from "../reponer-logica.js";
 
@@ -10,17 +10,26 @@ test("HU27: el ejemplo de Jira sugiere 36", () => {
     assert.equal(sugerido({ id: 1, stock: 8, min: 10, max: 40, multiple: 12 }), 36);
 });
 
-test("sin máximo usa tres veces el mínimo y sin múltiplo usa la caja del escáner", () => {
+test("sin máximo usa el doble del mínimo y sin múltiplo usa la caja del escáner", () => {
     const p = { id: 2, stock: 4, min: 12 };
     const empaques = [{ producto_id: 2, unidades: 24 }, { producto_id: 2, unidades: 12 }, { producto_id: 9, unidades: 6 }];
-    assert.equal(maximoDe(p), 36);
+    assert.equal(maximoDe(p), 24);
     assert.equal(multiploDe(p, empaques), 12);
-    assert.equal(sugerido(p, empaques), 36);
-    assert.equal(sugerido(p), 32);
+    assert.equal(sugerido(p, empaques), 24);
+    assert.equal(sugerido(p), 20);
+    // Casos de sus datos reales: cable USB-C (0 de mínimo 10) y monitor (2 de mínimo 3)
+    assert.equal(sugerido({ id: 12, stock: 0, min: 10 }), 20);
+    assert.equal(sugerido({ id: 6, stock: 2, min: 3 }), 4);
 });
 
 test("un máximo que no supera al mínimo no se usa", () => {
-    assert.equal(maximoDe({ min: 10, max: 10 }), 30);
+    assert.equal(maximoDe({ min: 10, max: 10 }), 20);
+});
+
+test("cantidades para elegir con un toque", () => {
+    assert.deepEqual(cantidadesRapidas(12, 24), [12, 24, 36, 48, 60, 72]);
+    assert.deepEqual(cantidadesRapidas(12, 96), [12, 24, 36, 48, 60, 72, 96]);
+    assert.deepEqual(cantidadesRapidas(1, 7), [1, 2, 3, 5, 6, 7, 10, 12, 20, 24, 50]);
 });
 
 test("siempre sugiere al menos un múltiplo, aunque el stock esté lleno", () => {
