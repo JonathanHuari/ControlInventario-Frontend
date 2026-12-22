@@ -1,0 +1,96 @@
+/* ===== Estilo B (dic 2026): menú oscuro, fondo claro y acentos lima ===== */
+/* Une las pantallas de administración (Alertas, Productos, Ventas, Movimientos y el
+   formulario de producto) con el estilo de Tu bodega, Pedidos y Fiado. Solo toca la
+   parte de administración: el escáner y las pantallas completas tienen su propio CSS. */
+
+body { background: #f3f4f7; color: #0e0f13; font-family: Inter, 'DM Sans', sans-serif }
+
+/* Menú lateral */
+.sidebar { background: #0e0f13; border-right: 0; color: #fff }
+.brand b { background: #c6f432; color: #0e0f13; border-radius: 12px; font-family: 'Space Grotesk', sans-serif }
+.brand strong { color: #fff }
+.brand small, .user small { color: #a9adb8 }
+nav { gap: 6px }
+nav button { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 22px; color: #c9ccd4; font: 600 14px Inter, sans-serif }
+nav button:hover { background: #ffffff14; color: #fff }
+nav button.active { background: #ffffff1f; color: #fff }
+nav button[data-pos] { background: #c6f432; color: #0e0f13; font-weight: 700 }
+nav .nav-insignia { margin-left: auto }
+.user { border-top-color: #ffffff1f; color: #fff }
+.user b { background: #ffffff1f; color: #c6f432 }
+
+/* Encabezados */
+header { border-bottom: 0; padding-bottom: 4px }
+header small { color: #5b5f6b; letter-spacing: .5px }
+h1 { font: 700 30px 'Space Grotesk', sans-serif }
+.intro h2 { font: 700 24px 'Space Grotesk', sans-serif }
+.panel h3, .panelhead h3 { font: 700 18px 'Space Grotesk', sans-serif }
+.intro p, .panel p, .panel small, form small { color: #5b5f6b; font-size: 13px }
+
+/* Tarjetas */
+.panel { border: 0; border-radius: 24px; box-shadow: none; padding: 20px }
+
+/* Botones */
+.primary, .secondary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; font: 700 14px Inter, sans-serif; cursor: pointer }
+.primary { min-height: 44px; padding: 0 18px; border-radius: 22px; background: #c6f432; color: #0e0f13 }
+.secondary { min-height: 40px; padding: 0 14px; border-radius: 20px; background: #fff; color: #0e0f13; border: 1px solid #d6d8de; font-weight: 600; font-size: 13px }
+.primary:hover { background: #b5e21f }
+.secondary:hover { border-color: #0e0f13 }
+header .secondary { background: #0e0f13; color: #fff; border-color: #0e0f13 }
+
+/* Campos */
+main input, main select, dialog input, dialog select { min-height: 44px; border: 1px solid #d6d8de; border-radius: 14px; background: #f3f4f7; padding: 10px 14px; font: 14px Inter, sans-serif; color: #0e0f13 }
+main input:focus, main select:focus, dialog input:focus, dialog select:focus { border-color: #0e0f13; background: #fff }
+.filters { flex-wrap: wrap; align-items: center }
+.filters input { flex: 1 1 260px; border-radius: 22px }
+form label { color: #3d404a; font-size: 12px }
+
+/* Chips de categoría (Productos) */
+.chips { display: flex; flex-wrap: wrap; gap: 8px }
+.chips button { min-height: 40px; padding: 0 14px; border-radius: 20px; border: 1px solid #d6d8de; background: #fff; color: #0e0f13; font: 600 13px Inter, sans-serif; cursor: pointer }
+.chips button[aria-pressed="true"] { background: #0e0f13; border-color: #0e0f13; color: #fff }
+
+/* Tablas */
+th { font-size: 12px; font-weight: 600; color: #5b5f6b; padding: 10px 10px; border-bottom-color: #e3e5ea }
+td { font-size: 14px; padding: 12px 10px; border-bottom-color: #eceef2 }
+td small { color: #5b5f6b }
+.badge { border-radius: 12px; padding: 4px 10px; font-size: 12px }
+.ok { background: #dff7e9; color: #135c35 }
+.low { background: #fff1d6; color: #7a4a00 }
+.out { background: #ffe1e1; color: #a1161a }
+.empty { color: #5b5f6b }
+.total { font-family: 'Space Grotesk', sans-serif }
+.quitar { color: #a1161a }
+
+/* Alertas: una tarjeta por producto, con el stock en un cuadro de color */
+.alertas { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px }
+.alerta { display: flex; align-items: center; gap: 14px; background: #fff; border-radius: 20px; padding: 16px }
+.alerta-stock { width: 56px; height: 56px; flex-shrink: 0; border-radius: 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; color: #0e0f13 }
+.alerta-stock strong { font: 700 22px 'Space Grotesk', sans-serif }
+.alerta-stock span { font-size: 11px; font-weight: 600 }
+.alerta-stock.rojo, .alerta-pista span.rojo { background: #ff5c5c }
+.alerta-stock.ambar, .alerta-pista span.ambar { background: #ffb020 }
+.alerta-nombre { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px }
+.alerta-nombre b { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.alerta-nombre small { color: #5b5f6b; font-size: 12px }
+.alerta-pista { height: 6px; border-radius: 3px; background: #eceef2 }
+.alerta-pista span { display: block; height: 6px; border-radius: 3px }
+.alerta-pedir { min-height: 44px; padding: 0 16px; border-radius: 22px; border: 0; background: #c6f432; color: #0e0f13; font: 700 14px Inter, sans-serif; cursor: pointer; white-space: nowrap }
+.alerta-puesto { color: #3b6b00; font-weight: 700; font-size: 13px; white-space: nowrap; padding: 0 8px }
+.alertas .empty { grid-column: 1 / -1; background: #fff; border-radius: 20px }
+
+/* Formulario de producto */
+dialog { border-radius: 24px; padding: 24px }
+dialog h2 { font: 700 22px 'Space Grotesk', sans-serif }
+
+/* Avisos */
+#toast, .conexion { background: #0e0f13 }
+#toast { border-radius: 22px }
+
+@media (max-width: 650px) {
+    nav button { justify-content: center; padding: 0 }
+    nav .nav-insignia { display: none }
+    .alerta { flex-wrap: wrap }
+    .alerta-nombre { flex-basis: calc(100% - 70px) }
+    .alerta-pedir { width: 100% }
+}

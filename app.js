@@ -263,6 +263,17 @@ function render() {
 
     $("cat").value = cats.includes(prev) ? prev : "";
 
+    // Chips de categoría: un toque filtra (el select queda oculto y guarda el valor)
+    $("catchips").innerHTML = ["", ...cats].map(c => `
+        <button type="button" data-cat="${esc(c)}" aria-pressed="${$("cat").value === c}">
+            ${c ? esc(c) : "Todas"}
+        </button>
+    `).join("");
+
+    // Cuántas alertas hay, junto a Alertas en el menú
+    $("navalertas").textContent = alerts.length;
+    $("navalertas").classList.toggle("hidden", alerts.length === 0);
+
     // Fase 3: proveedores activos en la ficha del producto
     const provPrev = $("supplier").value;
 
@@ -282,20 +293,31 @@ function render() {
     renderSales();
 }
 
-// Generar tarjeta de alerta
+// Generar tarjeta de alerta: el stock en un cuadro de color, cuánto falta para el
+// mínimo y "+ Pedido" (lo atiende reponer.js), o "En el pedido" si ya está en una orden
+const enBorrador = id => orders.some(o =>
+    o.estado === "BORRADOR" && (o.items || []).some(i => Number(i.producto_id) === Number(id))
+);
+
 function ahtml(p) {
+    const color = p.stock <= 0 || p.stock * 2 < p.min ? "rojo" : "ambar";
+    const ancho = p.min > 0 ? Math.max(2, Math.min(100, Math.round(100 * p.stock / p.min))) : 2;
+    const accion = enBorrador(p.id)
+        ? '<span class="alerta-puesto">En el pedido</span>'
+        : `<button type="button" class="alerta-pedir" data-pedir-alerta="${p.id}">+ Pedido</button>`;
+
     return `
-        <div class="alert">
-            <div>
-                <strong>${esc(p.name)}</strong>
-                <small>${esc(p.code)} · Mínimo ${p.min}</small>
+        <div class="alerta">
+            <div class="alerta-stock ${color}">
+                <strong>${p.stock}</strong>
+                <span>${p.stock === 1 ? "queda" : "quedan"}</span>
             </div>
-            <span class="alert-pedir">
-                <b>${p.stock} ${esc(p.unit)}</b>
-                <button type="button" class="secondary" data-pedir-alerta="${p.id}">
-                    + Pedido
-                </button>
-            </span>
+            <div class="alerta-nombre">
+                <b>${esc(p.name)}</b>
+                <small>${esc(p.code)} · mínimo ${p.min}</small>
+                <div class="alerta-pista" aria-hidden="true"><span class="${color}" style="width: ${ancho}%"></span></div>
+            </div>
+            ${accion}
         </div>
     `;
 }
@@ -454,6 +476,13 @@ $("new").onclick = $("add").onclick = () => open();
 // Búsqueda y filtros
 $("search").oninput = render;
 $("cat").onchange = render;
+$("catchips").onclick = e => {
+    const b = e.target.closest("[data-cat]");
+    if (b) {
+        $("cat").value = b.dataset.cat;
+        render();
+    }
+};
 
 // Selector de producto con búsqueda en Movimientos (CDI-27)
 $("mpsearch").oninput = () =>

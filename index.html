@@ -25,6 +25,7 @@
     <link rel="stylesheet" href="reponer.css">
     <link rel="stylesheet" href="panel.css">
     <link rel="stylesheet" href="fiado.css">
+    <link rel="stylesheet" href="estilo.css">
 </head>
 
 <body>
@@ -65,7 +66,7 @@
             </button>
 
             <button data-view="alerts">
-                ♧ Alertas
+                ♧ Alertas <span class="nav-insignia hidden" id="navalertas">0</span>
             </button>
 
             <button data-reponer="ordenes">
@@ -142,9 +143,11 @@
                         placeholder="Buscar por nombre o código"
                     >
 
-                    <select id="cat">
+                    <select id="cat" class="hidden" aria-hidden="true" tabindex="-1">
                         <option value="">Todas las categorías</option>
                     </select>
+
+                    <div class="chips" id="catchips" role="group" aria-label="Categoría"></div>
                 </div>
 
                 <div class="tablewrap">
@@ -373,7 +376,7 @@
                 </button>
             </div>
 
-            <article class="panel" id="allalerts"></article>
+            <div class="alertas" id="allalerts" aria-live="polite"></div>
 
         </section>
 
