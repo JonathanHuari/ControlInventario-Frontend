@@ -77,12 +77,15 @@ function armarCliente(c, movimientos, extra = {}, ahora = Date.now()) {
     };
 }
 
-async function listarClientes(db, ahora = Date.now()) {
+async function listarClientes(db, bodegaId, ahora = Date.now()) {
     const [clientes, movs, compras] = await db.batch([
-        "SELECT * FROM clientes WHERE activo = 1",
-        "SELECT id, cliente_id, tipo, monto, created_at FROM fiado",
-        `SELECT cliente_id, COUNT(*) AS compras, MAX(created_at) AS ultima_compra
-         FROM ventas WHERE cliente_id IS NOT NULL GROUP BY cliente_id`
+        { sql: "SELECT * FROM clientes WHERE bodega_id = ? AND activo = 1", args: [bodegaId] },
+        { sql: "SELECT id, cliente_id, tipo, monto, created_at FROM fiado WHERE bodega_id = ?", args: [bodegaId] },
+        {
+            sql: `SELECT cliente_id, COUNT(*) AS compras, MAX(created_at) AS ultima_compra
+                  FROM ventas WHERE bodega_id = ? AND cliente_id IS NOT NULL GROUP BY cliente_id`,
+            args: [bodegaId]
+        }
     ], "read");
 
     const lista = clientes.rows.map(c => armarCliente(
@@ -101,14 +104,14 @@ async function listarClientes(db, ahora = Date.now()) {
     );
 }
 
-async function unCliente(db, id, ahora = Date.now()) {
+async function unCliente(db, bodegaId, id, ahora = Date.now()) {
     const [cli, movs, compras] = await db.batch([
-        { sql: "SELECT * FROM clientes WHERE id = ?", args: [id] },
-        { sql: "SELECT id, cliente_id, tipo, monto, created_at FROM fiado WHERE cliente_id = ?", args: [id] },
+        { sql: "SELECT * FROM clientes WHERE id = ? AND bodega_id = ?", args: [id, bodegaId] },
+        { sql: "SELECT id, cliente_id, tipo, monto, created_at FROM fiado WHERE cliente_id = ? AND bodega_id = ?", args: [id, bodegaId] },
         {
             sql: `SELECT COUNT(*) AS compras, MAX(created_at) AS ultima_compra
-                  FROM ventas WHERE cliente_id = ?`,
-            args: [id]
+                  FROM ventas WHERE cliente_id = ? AND bodega_id = ?`,
+            args: [id, bodegaId]
         }
     ], "read");
 
@@ -126,8 +129,8 @@ function resumenProductos(lineas) {
         .join(", ");
 }
 
-async function detalleCliente(db, id, ahora = Date.now()) {
-    const cliente = await unCliente(db, id, ahora);
+async function detalleCliente(db, bodegaId, id, ahora = Date.now()) {
+    const cliente = await unCliente(db, bodegaId, id, ahora);
 
     if (!cliente) {
         return null;
@@ -136,22 +139,22 @@ async function detalleCliente(db, id, ahora = Date.now()) {
     const [movs, ventas, lineas] = await db.batch([
         {
             sql: `SELECT id, tipo, monto, venta_id, medio_pago, created_at
-                  FROM fiado WHERE cliente_id = ? ORDER BY created_at DESC, id DESC LIMIT 100`,
-            args: [id]
+                  FROM fiado WHERE cliente_id = ? AND bodega_id = ? ORDER BY created_at DESC, id DESC LIMIT 100`,
+            args: [id, bodegaId]
         },
         {
             sql: `SELECT id, total, medio_pago, created_at FROM ventas
-                  WHERE cliente_id = ? ORDER BY id DESC LIMIT 50`,
-            args: [id]
+                  WHERE cliente_id = ? AND bodega_id = ? ORDER BY id DESC LIMIT 50`,
+            args: [id, bodegaId]
         },
         {
             sql: `SELECT d.venta_id, d.cantidad, p.nombre AS producto
                   FROM venta_detalle d
                   JOIN productos p ON p.id = d.producto_id
                   JOIN ventas v ON v.id = d.venta_id
-                  WHERE v.cliente_id = ?
+                  WHERE v.cliente_id = ? AND v.bodega_id = ?
                   ORDER BY d.id`,
-            args: [id]
+            args: [id, bodegaId]
         }
     ], "read");
 
@@ -234,14 +237,16 @@ const idDe = valor => {
     return Number.isInteger(id) && id > 0 ? id : null;
 };
 
-async function manejarClientes(req, res, ruta, url, { db, responder, leerBody, ErrorHttp }) {
+async function manejarClientes(req, res, ruta, url, { db, responder, leerBody, ErrorHttp, yo, exigirDueno }) {
     if (!ruta.startsWith("/api/clientes")) {
         return false;
     }
 
+    const B = yo.bodega_id;
+
     // Lista de clientes activos con su saldo
     if (req.method === "GET" && ruta === "/api/clientes") {
-        responder(res, 200, await listarClientes(db));
+        responder(res, 200, await listarClientes(db, B));
         return true;
     }
 
@@ -253,7 +258,7 @@ async function manejarClientes(req, res, ruta, url, { db, responder, leerBody, E
             throw new ErrorHttp(400, "Falta el cliente");
         }
 
-        const detalle = await detalleCliente(db, id);
+        const detalle = await detalleCliente(db, B, id);
 
         if (!detalle) {
             throw new ErrorHttp(404, "Cliente no encontrado");
@@ -264,13 +269,20 @@ async function manejarClientes(req, res, ruta, url, { db, responder, leerBody, E
     }
 
     if (req.method === "POST" && ruta === "/api/clientes") {
-        const datos = leerCliente(await leerBody(req), ErrorHttp, true);
+        const cuerpo = await leerBody(req);
+
+        // El tope de fiado lo pone el dueño; el cajero registra con el tope de siempre
+        if (cuerpo.tope !== undefined) {
+            exigirDueno(yo, "El tope de fiado lo pone el dueño");
+        }
+
+        const datos = leerCliente(cuerpo, ErrorHttp, true);
         const r = await db.execute({
-            sql: "INSERT INTO clientes (nombre, celular, nota, tope) VALUES (?, ?, ?, ?)",
-            args: [datos.nombre, datos.celular ?? null, datos.nota ?? "", datos.tope ?? null]
+            sql: "INSERT INTO clientes (bodega_id, nombre, celular, nota, tope) VALUES (?, ?, ?, ?, ?)",
+            args: [B, datos.nombre, datos.celular ?? null, datos.nota ?? "", datos.tope ?? null]
         });
 
-        responder(res, 201, await unCliente(db, Number(r.lastInsertRowid)));
+        responder(res, 201, await unCliente(db, B, Number(r.lastInsertRowid)));
         return true;
     }
 
@@ -282,13 +294,17 @@ async function manejarClientes(req, res, ruta, url, { db, responder, leerBody, E
             throw new ErrorHttp(400, "Falta el cliente");
         }
 
+        if (cuerpo.tope !== undefined) {
+            exigirDueno(yo, "El tope de fiado lo pone el dueño");
+        }
+
         const datos = leerCliente(cuerpo, ErrorHttp, false);
         const campos = Object.keys(datos);
 
         if (campos.length > 0) {
             const r = await db.execute({
-                sql: `UPDATE clientes SET ${campos.map(c => `${c} = ?`).join(", ")} WHERE id = ?`,
-                args: [...campos.map(c => datos[c]), id]
+                sql: `UPDATE clientes SET ${campos.map(c => `${c} = ?`).join(", ")} WHERE id = ? AND bodega_id = ?`,
+                args: [...campos.map(c => datos[c]), id, B]
             });
 
             if (Number(r.rowsAffected) === 0) {
@@ -296,7 +312,7 @@ async function manejarClientes(req, res, ruta, url, { db, responder, leerBody, E
             }
         }
 
-        const cliente = await unCliente(db, id);
+        const cliente = await unCliente(db, B, id);
 
         if (!cliente) {
             throw new ErrorHttp(404, "Cliente no encontrado");
@@ -325,7 +341,7 @@ async function manejarClientes(req, res, ruta, url, { db, responder, leerBody, E
             throw new ErrorHttp(400, `Medio de pago inválido. Use ${MEDIOS_ABONO.join(", ")}`);
         }
 
-        const antes = await unCliente(db, id);
+        const antes = await unCliente(db, B, id);
 
         if (!antes) {
             throw new ErrorHttp(404, "Cliente no encontrado");
@@ -336,11 +352,11 @@ async function manejarClientes(req, res, ruta, url, { db, responder, leerBody, E
         }
 
         await db.execute({
-            sql: "INSERT INTO fiado (cliente_id, tipo, monto, medio_pago) VALUES (?, 'ABONO', ?, ?)",
-            args: [id, monto, medio]
+            sql: "INSERT INTO fiado (bodega_id, usuario_id, cliente_id, tipo, monto, medio_pago) VALUES (?, ?, ?, 'ABONO', ?, ?)",
+            args: [B, yo.id, id, monto, medio]
         });
 
-        responder(res, 201, await unCliente(db, id));
+        responder(res, 201, await unCliente(db, B, id));
         return true;
     }
 
@@ -353,15 +369,15 @@ async function manejarClientes(req, res, ruta, url, { db, responder, leerBody, E
         }
 
         const r = await db.execute({
-            sql: "UPDATE clientes SET ultimo_recordatorio = CURRENT_TIMESTAMP WHERE id = ?",
-            args: [id]
+            sql: "UPDATE clientes SET ultimo_recordatorio = CURRENT_TIMESTAMP WHERE id = ? AND bodega_id = ?",
+            args: [id, B]
         });
 
         if (Number(r.rowsAffected) === 0) {
             throw new ErrorHttp(404, "Cliente no encontrado");
         }
 
-        responder(res, 200, await unCliente(db, id));
+        responder(res, 200, await unCliente(db, B, id));
         return true;
     }
 

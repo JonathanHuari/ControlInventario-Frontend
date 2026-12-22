@@ -18,6 +18,9 @@ const env = {
     ...process.env,
     TURSO_DATABASE_URL: `file:${archivo}`,
     TURSO_AUTH_TOKEN: "",
+    AUTH_SECRET: "clave-de-prueba-de-al-menos-32-caracteres!!",
+    // El dueño de prueba recibe la bodega 1, donde caen los datos que se insertan directo
+    CELULAR_DUENO_BODEGA_1: "999000111",
     PORT: String(PORT)
 };
 
@@ -28,10 +31,15 @@ const node = (...args) =>
 let servidor;
 let db;
 
+let token = null;
+
 async function llamar(ruta, { metodo = "GET", cuerpo } = {}) {
     const respuesta = await fetch(API + ruta, {
         method: metodo,
-        headers: { "Content-Type": "application/json" },
+        headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
         body: cuerpo ? JSON.stringify(cuerpo) : undefined
     });
 
@@ -53,6 +61,13 @@ before(async () => {
             await new Promise(r => setTimeout(r, 100));
         }
     }
+
+    // Todo exige sesión: entra el dueño de la bodega 1
+    const alta = await llamar("/auth/registro", {
+        metodo: "POST",
+        cuerpo: { bodega: "Bodega de prueba", nombre: "Dueño", celular: "999000111", password: "clave-segura-1" }
+    });
+    token = alta.datos.token;
 });
 
 after(() => {
@@ -222,6 +237,7 @@ test("la migración 007 se puede revertir y volver a aplicar", async () => {
     db = null;
     await new Promise(r => setTimeout(r, 200));
     // 008 (código de barras) va después: se revierte primero para llegar a la 007
+    assert.match(node("migrate.js", "down").toString(), /009_bodegas/);
     assert.match(node("migrate.js", "down").toString(), /008_codigo_barras/);
     const baja = node("migrate.js", "down").toString();
     assert.match(baja, /007_clientes/);

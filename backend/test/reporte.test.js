@@ -52,10 +52,12 @@ test("datos del reporte: totales, orden y listas", async () => {
         [{ nombre: "Cable USB-C 1 m", codigo: "PROD012", stock: 0, stock_minimo: 10, proveedor: "Jonathan Huari" }]
     ]);
 
-    const r = await datosReporte(db, "dia", AHORA);
+    const r = await datosReporte(db, 7, "dia", AHORA);
 
     assert.strictEqual(db.llamadas[0].modo, "read");
-    assert.deepStrictEqual(db.llamadas[0].consultas[0].args, ["2026-12-22 00:00:00", "2026-12-22 12:30:00"]);
+    // Cada consulta va limitada a la bodega (7) antes del rango de fechas
+    assert.deepStrictEqual(db.llamadas[0].consultas[0].args, [7, "2026-12-22 00:00:00", "2026-12-22 12:30:00"]);
+    assert.ok(db.llamadas[0].consultas.every(c => c.args[0] === 7 && /bodega_id = \?/.test(c.sql)));
     assert.strictEqual(r.venta, 170.5);
     assert.strictEqual(r.tickets, 3);
     assert.strictEqual(r.ticket_promedio, 56.83);
@@ -71,12 +73,12 @@ test("datos del reporte: totales, orden y listas", async () => {
 
 test("sin ventas el reporte sale en cero, sin errores", async () => {
     const db = baseSimulada([[{ tickets: 0, venta: 0 }], [], [], [], [], []]);
-    const r = await datosReporte(db, "mes", AHORA);
+    const r = await datosReporte(db, 1, "mes", AHORA);
     assert.strictEqual(r.venta, 0);
     assert.strictEqual(r.ticket_promedio, 0);
     assert.strictEqual(r.caja.entro, 0);
     assert.deepStrictEqual(r.productos, []);
-    assert.deepStrictEqual(db.llamadas[0].consultas[0].args, ["2026-12-01 00:00:00", "2026-12-22 12:30:00"]);
+    assert.deepStrictEqual(db.llamadas[0].consultas[0].args, [1, "2026-12-01 00:00:00", "2026-12-22 12:30:00"]);
 });
 
 test("la ruta solo acepta dia o mes", async () => {
@@ -90,7 +92,7 @@ test("la ruta solo acepta dia o mes", async () => {
     assert.strictEqual(respuesta.status, 400);
 
     const db = baseSimulada([[{ tickets: 0, venta: 0 }], [], [], [], [], []]);
-    await manejarReporte({ method: "GET" }, {}, "/api/reporte", url("?periodo=mes"), { db, responder });
+    await manejarReporte({ method: "GET" }, {}, "/api/reporte", url("?periodo=mes"), { db, responder, yo: { bodega_id: 1 } });
     assert.strictEqual(respuesta.status, 200);
     assert.strictEqual(respuesta.cuerpo.periodo, "mes");
 });

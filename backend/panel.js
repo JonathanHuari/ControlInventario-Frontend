@@ -36,7 +36,8 @@ function comparar(venta, antes) {
     return Math.round(100 * (venta - antes) / antes);
 }
 
-async function datosPanel(db, dias, ahora = Date.now()) {
+async function datosPanel(db, bodegaId, dias, ahora = Date.now()) {
+    const B = bodegaId;
     const ahoraL = fechaLima(ahora);
     const hoy = ahoraL.slice(0, 10);
     const horaActual = Number(ahoraL.slice(11, 13));
@@ -52,36 +53,37 @@ async function datosPanel(db, dias, ahora = Date.now()) {
 
     const serie = dias === 1
         ? `SELECT CAST(strftime('%H', ${L}) AS INTEGER) AS k, SUM(v.total) AS venta
-           FROM ventas v WHERE ${L} >= ? AND ${L} <= ? GROUP BY k`
+           FROM ventas v WHERE v.bodega_id = ? AND ${L} >= ? AND ${L} <= ? GROUP BY k`
         : `SELECT date(${L}) AS k, SUM(v.total) AS venta
-           FROM ventas v WHERE ${L} >= ? AND ${L} <= ? GROUP BY k`;
+           FROM ventas v WHERE v.bodega_id = ? AND ${L} >= ? AND ${L} <= ? GROUP BY k`;
 
     const [resumen, previo, porProducto, porTiempo, pagos, calor, ritmos, productos, pedidos, primera] = await db.batch([
         { sql: `SELECT COUNT(*) AS tickets, COALESCE(SUM(v.total), 0) AS venta
-                FROM ventas v WHERE ${L} >= ? AND ${L} <= ?`, args: [desde, ahoraL] },
+                FROM ventas v WHERE v.bodega_id = ? AND ${L} >= ? AND ${L} <= ?`, args: [B, desde, ahoraL] },
         { sql: `SELECT COALESCE(SUM(v.total), 0) AS venta
-                FROM ventas v WHERE ${L} >= ? AND ${L} <= ?`, args: antes },
+                FROM ventas v WHERE v.bodega_id = ? AND ${L} >= ? AND ${L} <= ?`, args: [B, ...antes] },
         { sql: `SELECT d.producto_id AS id, p.nombre, SUM(d.cantidad) AS unidades, SUM(d.subtotal) AS venta,
                        SUM(d.subtotal - d.cantidad * COALESCE(d.costo_unitario, p.costo, 0)) AS ganancia
                 FROM venta_detalle d
                 INNER JOIN ventas v ON v.id = d.venta_id
                 INNER JOIN productos p ON p.id = d.producto_id
-                WHERE ${L} >= ? AND ${L} <= ?
-                GROUP BY d.producto_id`, args: [desde, ahoraL] },
-        { sql: serie, args: [desde, ahoraL] },
+                WHERE v.bodega_id = ? AND ${L} >= ? AND ${L} <= ?
+                GROUP BY d.producto_id`, args: [B, desde, ahoraL] },
+        { sql: serie, args: [B, desde, ahoraL] },
         { sql: `SELECT COALESCE(v.medio_pago, 'EFECTIVO') AS medio, COUNT(*) AS ventas, SUM(v.total) AS monto
-                FROM ventas v WHERE ${L} >= ? AND ${L} <= ? GROUP BY medio`, args: [desde, ahoraL] },
+                FROM ventas v WHERE v.bodega_id = ? AND ${L} >= ? AND ${L} <= ? GROUP BY medio`, args: [B, desde, ahoraL] },
         { sql: `SELECT CAST(strftime('%w', ${L}) AS INTEGER) AS dia, CAST(strftime('%H', ${L}) AS INTEGER) AS hora,
                        SUM(v.total) AS venta
-                FROM ventas v WHERE ${L} >= ? GROUP BY dia, hora`, args: [desde30] },
+                FROM ventas v WHERE v.bodega_id = ? AND ${L} >= ? GROUP BY dia, hora`, args: [B, desde30] },
         { sql: `SELECT d.producto_id AS id,
                        SUM(CASE WHEN ${L} >= ? THEN d.cantidad ELSE 0 END) AS u30,
                        MAX(${L}) AS ultima
                 FROM venta_detalle d INNER JOIN ventas v ON v.id = d.venta_id
-                GROUP BY d.producto_id`, args: [desde30] },
-        "SELECT id, nombre, stock, stock_minimo, costo, created_at FROM productos WHERE activo = 1",
-        "SELECT COUNT(*) AS n FROM pedidos WHERE estado = 'ENVIADO'",
-        { sql: `SELECT MIN(${L}) AS primera FROM ventas v`, args: [] }
+                WHERE v.bodega_id = ?
+                GROUP BY d.producto_id`, args: [desde30, B] },
+        { sql: "SELECT id, nombre, stock, stock_minimo, costo, created_at FROM productos WHERE bodega_id = ? AND activo = 1", args: [B] },
+        { sql: "SELECT COUNT(*) AS n FROM pedidos WHERE bodega_id = ? AND estado = 'ENVIADO'", args: [B] },
+        { sql: `SELECT MIN(${L}) AS primera FROM ventas v WHERE v.bodega_id = ?`, args: [B] }
     ], "read");
 
     const venta = redondear(resumen.rows[0]?.venta);
@@ -214,7 +216,7 @@ async function datosPanel(db, dias, ahora = Date.now()) {
     };
 }
 
-async function manejarPanel(req, res, ruta, url, { db, responder }) {
+async function manejarPanel(req, res, ruta, url, { db, responder, yo }) {
     if (!(req.method === "GET" && ruta === "/api/panel")) {
         return false;
     }
@@ -226,7 +228,7 @@ async function manejarPanel(req, res, ruta, url, { db, responder }) {
         return true;
     }
 
-    responder(res, 200, await datosPanel(db, dias));
+    responder(res, 200, await datosPanel(db, yo.bodega_id, dias));
     return true;
 }
 
