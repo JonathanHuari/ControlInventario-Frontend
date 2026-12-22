@@ -40,12 +40,8 @@
                 ◉ Escanear
             </button>
 
-            <button data-panel>
-                ◔ Mi negocio
-            </button>
-
             <button class="active" data-view="dashboard">
-                ▦ Panel principal
+                ▦ Tu bodega
             </button>
 
             <button data-view="products">
@@ -83,7 +79,7 @@
         <header>
             <div>
                 <small>SISTEMA DE INVENTARIO</small>
-                <h1 id="title">Panel principal</h1>
+                <h1 id="title">Tu bodega</h1>
             </div>
 
             <div style="display: flex; gap: 8px">
@@ -97,80 +93,18 @@
             </div>
         </header>
 
-        <!-- PANEL PRINCIPAL -->
+        <!-- PANEL PRINCIPAL: TU BODEGA (Fase 4) -->
         <section id="dashboard" class="view">
-
-            <div class="intro">
-                <div>
-                    <h2>Resumen de inventario</h2>
-                    <p>
-                        Consulta el estado de tus productos y movimientos.
-                    </p>
-                </div>
-
-                <span id="date"></span>
-            </div>
-
-            <button type="button" class="panel-entrada" data-panel>
-                <span>
-                    <strong>Tu bodega de un vistazo</strong>
-                    <small>Ventas, ganancia, lo que se acaba y lo que no se mueve</small>
-                </span>
-                <span aria-hidden="true">→</span>
-            </button>
-
-            <div class="stats">
-                <article>
-                    <small>Productos registrados</small>
-                    <strong id="count">0</strong>
-                </article>
-
-                <article>
-                    <small>Unidades disponibles</small>
-                    <strong id="units">0</strong>
-                </article>
-
-                <article>
-                    <small>Stock bajo</small>
-                    <strong id="low">0</strong>
-                </article>
-
-                <article>
-                    <small>Movimientos</small>
-                    <strong id="moves">0</strong>
-                </article>
-            </div>
-
-            <div class="grid">
-
-                <article class="panel">
-                    <h3>Productos recientes</h3>
-
-                    <div class="tablewrap">
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>Producto</th>
-                                    <th>Código</th>
-                                    <th>Stock</th>
-                                    <th>Estado</th>
-                                </tr>
-                            </thead>
-
-                            <tbody id="recent"></tbody>
-                        </table>
+            <div class="pn pn-fijo">
+                <div class="pn-arriba">
+                    <h2>Cómo va tu negocio</h2>
+                    <div class="pn-periodos" id="pnfijoperiodos" role="group" aria-label="Período">
+                        <button type="button" data-dias="1" aria-pressed="true" class="activo">Hoy</button>
+                        <button type="button" data-dias="7" aria-pressed="false">7 días</button>
+                        <button type="button" data-dias="30" aria-pressed="false">30 días</button>
                     </div>
-
-                    <button class="link" data-goto="products">
-                        Ver catálogo →
-                    </button>
-                </article>
-
-                <article class="panel">
-                    <h3>Alertas de stock</h3>
-                    <div id="dashalerts"></div>
-                </article>
-
+                </div>
+                <div class="pn-cuerpo" id="pnfijocuerpo" aria-live="polite"></div>
             </div>
         </section>
 
@@ -699,7 +633,7 @@
     </section>
 
     <!-- FASE 4: ENTENDER (tu bodega de un vistazo) -->
-    <section id="pn" class="pn hidden" aria-labelledby="pntitulo">
+    <section id="pn" class="pn pn-flotante hidden" aria-labelledby="pntitulo">
         <div class="pn-app">
             <div class="pn-arriba">
                 <button type="button" class="pn-redondo" id="pnvolver" aria-label="Volver"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>

@@ -194,38 +194,7 @@ function render() {
     const active = products.filter(p => p.active);
     const alerts = active.filter(p => p.stock <= p.min);
 
-    // Indicadores del dashboard
-    $("count").textContent = active.length;
-
-    $("units").textContent = active.reduce(
-        (total, p) => total + p.stock,
-        0
-    );
-
-    $("low").textContent = alerts.length;
-    $("moves").textContent = moves.length;
-
-    // Productos recientes
-    // La API devuelve primero los registros más recientes
-    $("recent").innerHTML = active
-        .slice(0, 5)
-        .map(p => `
-            <tr>
-                <td>${esc(p.name)}</td>
-                <td>${esc(p.code)}</td>
-                <td>${p.stock}</td>
-                <td>
-                    <span class="badge ${state(p)[1]}">
-                        ${state(p)[0]}
-                    </span>
-                </td>
-            </tr>
-        `).join("") || empty(4);
-
-    // Alertas del dashboard
-    $("dashalerts").innerHTML =
-        alerts.slice(0, 5).map(ahtml).join("") ||
-        '<p class="empty">Sin alertas activas.</p>';
+    // El panel principal (Tu bodega) lo pinta panel.js con GET /api/panel
 
     // Búsqueda y filtro
     const q = $("search").value.toLowerCase();
@@ -459,12 +428,14 @@ function view(v) {
     );
 
     $("title").textContent = {
-        dashboard: "Panel principal",
+        dashboard: "Tu bodega",
         products: "Productos",
         sales: "Ventas",
         movements: "Movimientos",
         alerts: "Alertas"
     }[v];
+
+    document.dispatchEvent(new CustomEvent("ci:vista", { detail: v }));
 }
 
 document.querySelectorAll("nav button").forEach(b =>
@@ -474,9 +445,6 @@ document.querySelectorAll("nav button").forEach(b =>
 document.querySelectorAll("[data-goto]").forEach(b =>
     b.onclick = () => view(b.dataset.goto)
 );
-
-// Fecha del sistema
-$("date").textContent = new Date().toLocaleDateString("es-PE");
 
 // Botones para registrar productos
 $("new").onclick = $("add").onclick = () => open();

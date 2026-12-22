@@ -1,7 +1,8 @@
 /* ===== Fase 4 · Entender: Tu bodega (mismo estilo que el escáner) ===== */
 html.pn-abierta, html.pn-abierta body { overflow: hidden }
 
-.pn { position: fixed; inset: 0; z-index: 55; background: #0e0f13; color: #fff; font: 14px Inter, 'DM Sans', sans-serif; display: flex; justify-content: center }
+.pn { background: #0e0f13; color: #fff; font: 14px Inter, 'DM Sans', sans-serif }
+.pn-flotante { position: fixed; inset: 0; z-index: 55; display: flex; justify-content: center }
 .pn-app { width: min(100%, 480px); height: 100%; display: flex; flex-direction: column }
 .pn button { font: inherit; cursor: pointer }
 .pn h3 { margin: 0; font: 700 18px 'Space Grotesk', sans-serif; color: #fff }
@@ -14,6 +15,16 @@ html.pn-abierta, html.pn-abierta body { overflow: hidden }
 .pn-periodos button.activo { background: #fff; color: #0e0f13 }
 
 .pn-cuerpo { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 16px 28px; display: flex; flex-direction: column; gap: 14px }
+
+/* Como panel principal: dentro de la página, y en pantallas anchas en dos columnas */
+.pn-fijo { margin-top: 18px; border-radius: 28px; padding: 6px 4px 4px }
+.pn-fijo .pn-arriba { padding: 14px 16px 10px }
+.pn-fijo .pn-arriba h2 { font-size: 20px }
+.pn-fijo .pn-cuerpo { overflow: visible; padding-bottom: 16px }
+@media (min-width: 1000px) {
+    .pn-fijo .pn-cuerpo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start }
+    .pn-fijo .pn-tarjetas { height: 100%; grid-auto-rows: 1fr }
+}
 
 .pn-hero { background: #c6f432; color: #0e0f13; border-radius: 26px; padding: 18px 18px 14px; display: flex; flex-direction: column; gap: 6px }
 .pn-hero.cargando { opacity: .6 }
@@ -83,9 +94,5 @@ html.pn-abierta, html.pn-abierta body { overflow: hidden }
 
 .pn-error { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 40px 12px; text-align: center; color: #c9ccd4 }
 
-.panel-entrada { display: flex; align-items: center; gap: 14px; width: 100%; margin: 18px 0 4px; padding: 16px 18px; border: 0; border-radius: 16px; background: #0e0f13; color: #fff; text-align: left; cursor: pointer; font: inherit }
-.panel-entrada strong { display: block; font: 700 16px 'Space Grotesk', sans-serif; color: #c6f432 }
-.panel-entrada small { color: #c9ccd4; font-size: 12px }
-.panel-entrada > span:last-child { margin-left: auto; font-size: 20px }
 
 @media (prefers-reduced-motion: reduce) { .pn-cuerpo { scroll-behavior: auto } }

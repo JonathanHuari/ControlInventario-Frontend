@@ -1,5 +1,7 @@
 // Fase 4 · Entender: "Tu bodega", el panel para ver cómo va el negocio de un vistazo.
 // Se carga como módulo después de app.js y usa sus globales (api, esc, orders, toast).
+// Se ve en dos lugares con los mismos datos: como panel principal (#dashboard) y,
+// desde el escáner, a pantalla completa al tocar el monto de Hoy (#pn).
 //
 // Rápido a propósito: cada período (Hoy, 7 días, 30 días) se pide UNA vez con
 // GET /api/panel?dias=N, que ya viene sumado. Cambiar de período muestra al instante
@@ -56,6 +58,14 @@ function asegurar(dias) {
     }
 }
 
+// Los dos lugares donde se pinta el panel
+const VISTAS = [
+    { raiz: () => el("pn"), cuerpo: () => el("pncuerpo"), periodos: () => el("pnperiodos") },
+    { raiz: () => el("dashboard"), cuerpo: () => el("pnfijocuerpo"), periodos: () => el("pnfijoperiodos") }
+];
+const visible = v => !v.raiz().classList.contains("hidden");
+const algunaVisible = () => VISTAS.some(visible);
+
 const enPedido = id => (typeof orders !== "undefined" ? orders : [])
     .some(o => o.estado === "BORRADOR" && o.items.some(i => i.producto_id === id));
 
@@ -66,8 +76,7 @@ const enPedido = id => (typeof orders !== "undefined" ? orders : [])
 function abrir() {
     el("pn").classList.remove("hidden");
     document.documentElement.classList.add("pn-abierta");
-    pintar();
-    asegurar(pn.dias);
+    mostrar();
 }
 
 function cerrar() {
@@ -75,8 +84,8 @@ function cerrar() {
     document.documentElement.classList.remove("pn-abierta");
 }
 
-function pintarPeriodos() {
-    el("pnperiodos").querySelectorAll("button").forEach(b => {
+function pintarPeriodos(v) {
+    v.periodos().querySelectorAll("button").forEach(b => {
         const activo = Number(b.dataset.dias) === pn.dias;
         b.classList.toggle("activo", activo);
         b.setAttribute("aria-pressed", activo ? "true" : "false");
@@ -107,11 +116,11 @@ function htmlTarjetas(p) {
 
     return `
         <section class="pn-tarjetas">
-            <button type="button" class="pn-tarjeta" data-pn-ir="pnpagos">
+            <button type="button" class="pn-tarjeta" data-pn-ir="pagos">
                 <span>Ventas</span><strong>${ventas}</strong>
                 <small>${p.tickets ? `Cada cliente deja ${soles(p.ticket_promedio)}` : "Aún sin ventas"}</small>
             </button>
-            <button type="button" class="pn-tarjeta" data-pn-ir="pnduermen">
+            <button type="button" class="pn-tarjeta" data-pn-ir="duermen">
                 <span>Tu mercadería vale</span><strong>${soles(t.inventario_costo)}</strong>
                 <small>a precio de costo</small>
             </button>
@@ -157,7 +166,7 @@ function htmlPagos(p) {
            </div>`
         : `<p class="pn-vacio">Cuando cobres, aquí verás cuánto entró en efectivo, Yape o Plin.</p>`;
 
-    return `<section class="pn-bloque" id="pnpagos"><h3>Cómo te pagaron</h3>${cuerpo}</section>`;
+    return `<section class="pn-bloque" data-pn-seccion="pagos"><h3>Cómo te pagaron</h3>${cuerpo}</section>`;
 }
 
 function htmlAcaba(p) {
@@ -177,7 +186,7 @@ function htmlAcaba(p) {
         : `<p class="pn-vacio">Cuando tengas ventas te diré cuántos días te dura cada producto.</p>`;
 
     return `
-        <section class="pn-bloque" id="pnacaba">
+        <section class="pn-bloque" data-pn-seccion="acaba">
             <h3>Se te acaba pronto</h3>
             <p class="pn-nota">Días que te dura, al ritmo de venta de los últimos 30 días</p>
             ${cuerpo}
@@ -198,7 +207,7 @@ function htmlDuermen(p) {
             ${d.productos.map(x => `<div class="pn-dormido"><b>${esc(x.nombre)}</b><span>${x.stock} u · ${soles(x.parado)}</span></div>`).join("")}`;
     }
 
-    return `<section class="pn-bloque" id="pnduermen"><h3>Duermen en el estante</h3>${cuerpo}</section>`;
+    return `<section class="pn-bloque" data-pn-seccion="duermen"><h3>Duermen en el estante</h3>${cuerpo}</section>`;
 }
 
 function htmlCalor(p) {
@@ -219,8 +228,12 @@ function htmlCalor(p) {
 const textoHoraCorta = h => (h === 12 ? "12 m." : h < 12 ? `${h} a. m.` : `${h - 12} p. m.`);
 
 function pintar() {
-    pintarPeriodos();
-    const cuerpo = el("pncuerpo");
+    VISTAS.filter(visible).forEach(pintarEn);
+}
+
+function pintarEn(v) {
+    pintarPeriodos(v);
+    const cuerpo = v.cuerpo();
     const c = pn.cache.get(pn.dias);
 
     if (!c) {
@@ -238,25 +251,30 @@ function pintar() {
     cuerpo.scrollTop = arriba;
 }
 
+function mostrar() {
+    pintar();
+    asegurar(pn.dias);
+}
+
 // ---------------------------------------------------------------
 // Eventos
 // ---------------------------------------------------------------
 
 el("pnvolver").onclick = cerrar;
 
-el("pnperiodos").addEventListener("click", e => {
+function alElegirPeriodo(e) {
     const b = e.target.closest("button[data-dias]");
     if (!b) return;
     pn.dias = Number(b.dataset.dias);
-    pintar();
-    asegurar(pn.dias);
-});
+    mostrar();
+}
 
-el("pncuerpo").addEventListener("click", e => {
+function alTocarCuerpo(e) {
     const ir = e.target.closest("[data-pn-ir]");
     if (ir) {
         const suave = !matchMedia("(prefers-reduced-motion: reduce)").matches;
-        el(ir.dataset.pnIr)?.scrollIntoView({ behavior: suave ? "smooth" : "auto", block: "start" });
+        e.currentTarget.querySelector(`[data-pn-seccion="${ir.dataset.pnIr}"]`)
+            ?.scrollIntoView({ behavior: suave ? "smooth" : "auto", block: "start" });
         return;
     }
 
@@ -277,27 +295,43 @@ el("pncuerpo").addEventListener("click", e => {
         pintar();
     }
     // "+ Pedido" (data-pedir-alerta) lo atiende reponer.js: abre la orden con el producto
+}
+
+VISTAS.forEach(v => {
+    v.periodos().addEventListener("click", alElegirPeriodo);
+    v.cuerpo().addEventListener("click", alTocarCuerpo);
 });
 
-// Entradas: el monto de hoy en el escáner, el menú lateral y el panel principal
+// Entrada a pantalla completa: el monto de Hoy en el escáner
 document.addEventListener("click", e => {
     if (e.target.closest("[data-panel]")) {
         abrir();
     }
 });
 
+// Al entrar al panel principal se pinta y, si hace falta, se actualiza
+document.addEventListener("ci:vista", e => {
+    if (e.detail === "dashboard") {
+        mostrar();
+    }
+});
+
 // Después de vender, recibir o editar, lo guardado ya no está al día
 document.addEventListener("ci:datos", () => {
     pn.cache.forEach(c => { c.en = 0; });
-    if (!el("pn").classList.contains("hidden")) {
-        pintar();
-        asegurar(pn.dias);
+    if (algunaVisible()) {
+        mostrar();
     }
 });
 
 // Al volver de la orden de compra, "+ Pedido" pasa a "En el pedido"
 new MutationObserver(() => {
-    if (el("rp").classList.contains("hidden") && !el("pn").classList.contains("hidden")) {
+    if (el("rp").classList.contains("hidden") && algunaVisible()) {
         pintar();
     }
 }).observe(el("rp"), { attributes: true, attributeFilter: ["class"] });
+
+// La app abre en el panel principal en la computadora
+if (visible(VISTAS[1])) {
+    mostrar();
+}
