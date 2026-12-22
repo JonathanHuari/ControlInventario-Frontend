@@ -7,7 +7,14 @@
 
     <title>Control de Inventario</title>
 
+    <meta name="theme-color" content="#0e0f13">
+
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="icon" href="icons/icon-192.png">
+    <link rel="apple-touch-icon" href="icons/icon-192.png">
+
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="pos.css">
 </head>
 
 <body>
@@ -27,6 +34,10 @@
         </div>
 
         <nav>
+            <button data-pos>
+                ◉ Escanear
+            </button>
+
             <button class="active" data-view="dashboard">
                 ▦ Panel principal
             </button>
@@ -65,9 +76,15 @@
                 <h1 id="title">Panel principal</h1>
             </div>
 
-            <button class="primary" id="new">
-                ＋ Nuevo producto
-            </button>
+            <div style="display: flex; gap: 8px">
+                <button class="secondary" data-pos>
+                    ◉ Escanear
+                </button>
+
+                <button class="primary" id="new">
+                    ＋ Nuevo producto
+                </button>
+            </div>
         </header>
 
         <!-- PANEL PRINCIPAL -->
@@ -517,9 +534,125 @@
 
     </dialog>
 
+    <!-- FASE 2: ESCÁNER PRIMERO (vender y recibir con la cámara) -->
+    <section id="pos" class="pos hidden" aria-label="Escanear para vender y recibir">
+        <div class="pos-app">
+
+            <div class="pos-camara">
+                <video id="posvideo" muted playsinline aria-hidden="true"></video>
+                <div class="pos-marco" id="posmarco" aria-hidden="true"><span class="pos-linea"></span></div>
+
+                <div class="pos-arriba">
+                    <button type="button" class="pos-chip" id="poscerrar" aria-label="Ir al panel de administración"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg> Panel</button>
+                    <span class="pos-chip" id="poshoy">Hoy S/ 0.00</span>
+                    <button type="button" class="pos-redondo" id="posalertas" aria-label="Productos por acabarse"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 1 1 12 0v5l2 2H4zM10 21h4"/></svg><span class="pos-badge hidden" id="posbadge">0</span></button>
+                </div>
+
+                <div class="pos-modo">
+                    <button type="button" id="modovender" class="on" aria-pressed="true">Vender</button>
+                    <button type="button" id="modorecibir" aria-pressed="false">Recibir</button>
+                </div>
+
+                <p class="pos-pista" id="pospista">Apunta al código: cada lectura suma 1</p>
+                <div class="pos-leido hidden" id="posleido" role="status" aria-live="polite"></div>
+
+                <div class="pos-sincamara hidden" id="possincamara">
+                    <p id="possincamaratexto"></p>
+                    <button type="button" class="pos-secundario" id="possincamarareintentar">Intentar de nuevo</button>
+                </div>
+
+                <form class="pos-manual" id="posmanual">
+                    <input id="poscodigo" inputmode="numeric" autocomplete="off" placeholder="¿Sin cámara? Escribe el código" aria-label="Código de barras">
+                    <button>Sumar</button>
+                </form>
+            </div>
+
+            <div class="pos-hoja">
+                <div class="pos-asa" aria-hidden="true"></div>
+                <div class="pos-rapidos" id="posrapidos" aria-label="Lo más vendido"></div>
+                <h2 class="pos-titulo hidden" id="postitulo"></h2>
+                <div class="pos-lista" id="poslista" aria-live="polite"></div>
+                <button type="button" class="pos-accion" id="posaccion" disabled><span>Cobrar</span><span>S/ 0.00</span></button>
+            </div>
+
+            <!-- Cobro -->
+            <div class="pos-panel hidden" id="poscobro">
+                <button type="button" class="pos-volver" id="cobrovolver"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg> Volver a escanear</button>
+                <div>
+                    <p class="pos-sub" id="cobrounidades">Total</p>
+                    <div class="pos-total" id="cobrototal">S/ 0.00</div>
+                </div>
+                <div class="pos-opciones" id="cobromedios"></div>
+                <div class="pos-caja" id="cobroefectivo">
+                    <p>Toca con cuánto te pagan</p>
+                    <div class="pos-opciones cuatro" id="cobrobilletes"></div>
+                    <div class="pos-vuelto"><span>Vuelto</span><strong id="cobrovuelto">S/ 0.00</strong></div>
+                </div>
+                <div class="pos-caja hidden" id="cobroqr">
+                    <img class="pos-qr hidden" id="cobroqrimg" alt="QR del negocio">
+                    <p id="cobroqrtexto"></p>
+                    <label class="pos-secundario" id="cobroqrboton">
+                        <span id="cobroqrbotontexto">Elegir la imagen de mi QR</span>
+                        <input type="file" accept="image/*" id="cobroqrarchivo" hidden>
+                    </label>
+                </div>
+                <button type="button" class="pos-accion centro" id="cobrar" style="margin-top: auto">Confirmar venta</button>
+            </div>
+
+            <!-- Venta lista -->
+            <div class="pos-panel oscuro hidden" id="poslisto" role="status">
+                <div class="pos-check"><svg width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg></div>
+                <h2>Vendido</h2>
+                <div class="pos-total" id="listototal">S/ 0.00</div>
+                <p id="listovuelto"></p>
+                <p>El stock ya se descontó.</p>
+                <button type="button" class="pos-accion centro" id="listoseguir" style="width: 100%; margin-top: 12px">Siguiente cliente</button>
+            </div>
+
+            <!-- Por acabarse -->
+            <div class="pos-panel hidden" id="posfaltan">
+                <button type="button" class="pos-volver" id="faltanvolver"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg> Volver a escanear</button>
+                <h2>Por acabarse</h2>
+                <div id="faltanlista"></div>
+            </div>
+
+            <!-- Código que no está registrado -->
+            <div class="pos-panel hidden" id="posnuevo">
+                <button type="button" class="pos-volver" id="nuevocerrar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg> Volver a escanear</button>
+                <div>
+                    <p class="pos-sub">Este código no está registrado</p>
+                    <h2 id="nuevocodigo"></h2>
+                </div>
+
+                <div class="pos-elegir" id="nuevopaso1">
+                    <button type="button" id="nuevocrear"><b>Es un producto nuevo</b><small>Abre la ficha con el código ya puesto</small></button>
+                    <button type="button" id="nuevocaja"><b>Es la caja de un producto</b><small>La próxima vez, escanearla suma todas sus unidades</small></button>
+                </div>
+
+                <div class="pos-elegir hidden" id="nuevopaso2">
+                    <input class="pos-buscar" id="nuevobuscar" placeholder="Buscar el producto" aria-label="Buscar el producto de esta caja" autocomplete="off">
+                    <div class="pos-elegir" id="nuevoproductos"></div>
+                </div>
+
+                <div class="pos-caja hidden" id="nuevopaso3">
+                    <p>¿Cuántas unidades de <span id="nuevonombre"></span> trae la caja?</p>
+                    <div class="pos-opciones" id="nuevorapidas" style="grid-template-columns: repeat(5, minmax(0, 1fr))"></div>
+                    <div class="pos-paso">
+                        <button type="button" class="pos-menos" id="nuevomenos" aria-label="Una unidad menos"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+                        <strong id="nuevounidades">12</strong>
+                        <button type="button" class="pos-mas" id="nuevomas" aria-label="Una unidad más"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+                    </div>
+                    <button type="button" class="pos-accion centro" id="nuevoguardar">Guardar caja</button>
+                </div>
+            </div>
+
+        </div>
+    </section>
+
     <div id="toast"></div>
 
     <script src="app.js"></script>
+    <script type="module" src="pos.js"></script>
 
 </body>
 </html>

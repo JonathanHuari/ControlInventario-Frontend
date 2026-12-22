@@ -1,0 +1,649 @@
+// Fase 2 · Escáner primero: vender y recibir apuntando la cámara al código.
+// Se carga como módulo después de app.js y usa sus funciones globales
+// (api, cargarDatos, products, sales, money, esc, toast, open, view).
+
+import { Escaner, avisar } from "./escaner.js";
+import {
+    resolverCodigo, esRepetido, sumar, cambiar, totalDe, unidadesDe,
+    montosSugeridos, vuelto, masVendidos, ventasDeHoy, porAcabarse, normalizarCodigo
+} from "./pos-logica.js";
+
+const el = id => document.getElementById(id);
+
+const ICONO = {
+    menos: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>',
+    mas: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>'
+};
+
+const MEDIOS = [["EFECTIVO", "Efectivo"], ["YAPE", "Yape"], ["PLIN", "Plin"]];
+const UNIDADES_CAJA = [6, 12, 24, 30, 48];
+
+const estado = {
+    abierto: false,
+    modo: "vender",
+    carrito: [],
+    recepcion: [],
+    ultimo: null,
+    empaques: [],
+    datosListos: false,
+    medio: "EFECTIVO",
+    recibido: null,
+    guardando: false,
+    nuevo: null
+};
+
+const escaner = new Escaner(el("posvideo"), (codigo) => leer(codigo));
+
+// ---------------------------------------------------------------
+// Abrir y cerrar
+// ---------------------------------------------------------------
+
+async function abrir() {
+    estado.abierto = true;
+    el("pos").classList.remove("hidden");
+    document.documentElement.classList.add("pos-abierta");
+    pintar();
+    cargarEmpaques();
+    await encenderCamara();
+}
+
+function cerrar() {
+    estado.abierto = false;
+    escaner.detener();
+    el("pos").classList.add("hidden");
+    document.documentElement.classList.remove("pos-abierta");
+    view("dashboard");
+}
+
+async function encenderCamara() {
+    el("possincamara").classList.add("hidden");
+
+    try {
+        await escaner.iniciar();
+    } catch (error) {
+        console.warn("Cámara no disponible:", error);
+        el("possincamaratexto").textContent =
+            error?.name === "NotAllowedError"
+                ? "No diste permiso para usar la cámara. Puedes activarlo en los ajustes del navegador, o escribir el código abajo."
+                : "No encontramos una cámara. Puedes escribir el código abajo o usar un lector USB.";
+        el("possincamara").classList.remove("hidden");
+    }
+}
+
+// Si el celular se bloquea o se cambia de app, se libera la cámara
+document.addEventListener("visibilitychange", () => {
+    if (!estado.abierto) {
+        return;
+    }
+
+    if (document.hidden) {
+        escaner.detener();
+    } else {
+        encenderCamara();
+    }
+});
+
+async function cargarEmpaques() {
+    try {
+        estado.empaques = await api("/empaques");
+    } catch {
+        // Si la API aún no tiene empaques, se sigue sin cajas
+        estado.empaques = [];
+    }
+}
+
+// ---------------------------------------------------------------
+// Lectura de códigos
+// ---------------------------------------------------------------
+
+function leer(codigo) {
+    const ahora = Date.now();
+
+    if (esRepetido(codigo, estado.ultimo, ahora) || !estado.abierto) {
+        return;
+    }
+
+    estado.ultimo = { codigo: normalizarCodigo(codigo), momento: ahora };
+
+    // Con un panel abierto (cobro, alta de caja) no se suma nada
+    if (document.querySelector(".pos-panel:not(.hidden)")) {
+        return;
+    }
+
+    if (!estado.datosListos) {
+        mostrarLeido("Cargando productos, espera un momento", false);
+        return;
+    }
+
+    const r = resolverCodigo(codigo, products, estado.empaques);
+
+    if (!r) {
+        avisar(false);
+        abrirNuevo(normalizarCodigo(codigo));
+        return;
+    }
+
+    agregar(r.producto, r.unidades, r.tipo === "caja");
+}
+
+function agregar(producto, unidades, esCaja = false) {
+    if (estado.modo === "vender") {
+        const r = sumar(estado.carrito, producto.id, unidades, producto.stock);
+
+        if (!r.ok) {
+            avisar(false);
+            mostrarLeido(`Solo quedan ${r.disponible} de ${producto.name}`, false);
+            return;
+        }
+
+        estado.carrito = r.lista;
+    } else {
+        estado.recepcion = sumar(estado.recepcion, producto.id, unidades).lista;
+    }
+
+    avisar(true);
+    mostrarLeido(`+${unidades} ${producto.name}${esCaja ? " (caja)" : ""}`, true);
+    pintar();
+}
+
+let temporizadorLeido;
+
+function mostrarLeido(texto, bien) {
+    const caja = el("posleido");
+    caja.textContent = texto;
+    caja.classList.toggle("error", !bien);
+    caja.classList.remove("hidden");
+    el("posmarco").classList.toggle("leido", bien);
+    el("posmarco").classList.toggle("error", !bien);
+
+    clearTimeout(temporizadorLeido);
+    temporizadorLeido = setTimeout(() => {
+        caja.classList.add("hidden");
+        el("posmarco").classList.remove("leido", "error");
+    }, 1400);
+}
+
+// Lectores USB o Bluetooth: escriben el código muy rápido y terminan con Enter
+let teclado = { texto: "", ultima: 0 };
+
+document.addEventListener("keydown", e => {
+    if (!estado.abierto || e.target.closest?.("input, textarea, select, dialog")) {
+        return;
+    }
+
+    const ahora = Date.now();
+
+    if (ahora - teclado.ultima > 100) {
+        teclado.texto = "";
+    }
+
+    teclado.ultima = ahora;
+
+    if (e.key === "Enter" && teclado.texto.length >= 4) {
+        leer(teclado.texto);
+        teclado.texto = "";
+    } else if (e.key.length === 1) {
+        teclado.texto += e.key;
+    }
+});
+
+el("posmanual").onsubmit = e => {
+    e.preventDefault();
+    const codigo = el("poscodigo").value;
+
+    if (codigo.trim()) {
+        estado.ultimo = null;
+        leer(codigo);
+        el("poscodigo").value = "";
+    }
+};
+
+// ---------------------------------------------------------------
+// Pantalla principal: cámara arriba, lista abajo
+// ---------------------------------------------------------------
+
+function pintar() {
+    const vender = estado.modo === "vender";
+
+    el("modovender").classList.toggle("on", vender);
+    el("modorecibir").classList.toggle("on", !vender);
+    el("modovender").setAttribute("aria-pressed", vender);
+    el("modorecibir").setAttribute("aria-pressed", !vender);
+
+    el("pospista").textContent = vender
+        ? "Apunta al código: cada lectura suma 1"
+        : "Escanea la caja: suma la caja completa";
+
+    const hoy = ventasDeHoy(sales);
+    el("poshoy").textContent = `Hoy ${money(hoy.total)}`;
+
+    const faltan = porAcabarse(products);
+    el("posbadge").textContent = faltan.length;
+    el("posbadge").classList.toggle("hidden", faltan.length === 0);
+
+    // Botones de un toque con lo más vendido (solo al vender)
+    el("posrapidos").innerHTML = vender
+        ? masVendidos(sales, products).map(p =>
+            `<button type="button" data-rapido="${p.id}">+ ${esc(p.name)}</button>`
+        ).join("")
+        : "";
+
+    el("postitulo").textContent = vender ? "" : "Llegó del proveedor";
+    el("postitulo").classList.toggle("hidden", vender);
+
+    const lista = vender ? estado.carrito : estado.recepcion;
+
+    el("poslista").innerHTML = lista.length === 0
+        ? `<p class="pos-vacio">${vender
+            ? "Apunta la cámara al código. Escanear el mismo producto otra vez suma uno; lo que se vende seguido está en los botones de arriba."
+            : "Escanea cada caja tal como llega. Si su código ya está registrado, suma todas sus unidades de una vez."}</p>`
+        : lista.map(x => {
+            const p = pby(x.pid);
+            const detalle = vender
+                ? `${money(p?.price)} c/u · ${money((p?.price || 0) * x.qty)}`
+                : `Quedará en ${(p?.stock || 0) + x.qty}`;
+
+            return `
+                <div class="pos-fila">
+                    <div class="pos-cant">${vender ? x.qty + "×" : "+" + x.qty}</div>
+                    <div class="pos-nombre"><b>${esc(p?.name || "Producto")}</b><small>${detalle}</small></div>
+                    <button type="button" class="pos-menos" data-menos="${x.pid}" aria-label="Quitar uno de ${esc(p?.name || "")}">${ICONO.menos}</button>
+                    <button type="button" class="pos-mas" data-mas="${x.pid}" aria-label="Agregar uno de ${esc(p?.name || "")}">${ICONO.mas}</button>
+                </div>`;
+        }).join("");
+
+    const accion = el("posaccion");
+
+    if (vender) {
+        accion.className = "pos-accion";
+        accion.innerHTML = `<span>Cobrar</span><span>${money(totalDe(estado.carrito, products))}</span>`;
+        accion.disabled = estado.carrito.length === 0;
+    } else {
+        accion.className = "pos-accion oscuro centro";
+        accion.textContent = `Sumar ${unidadesDe(estado.recepcion)} al stock`;
+        accion.disabled = estado.recepcion.length === 0 || estado.guardando;
+    }
+}
+
+el("modovender").onclick = () => { estado.modo = "vender"; estado.ultimo = null; pintar(); };
+el("modorecibir").onclick = () => { estado.modo = "recibir"; estado.ultimo = null; pintar(); };
+
+el("posrapidos").onclick = e => {
+    const id = e.target.closest("[data-rapido]")?.dataset.rapido;
+
+    if (id) {
+        const p = pby(id);
+        p && agregar(p, 1);
+    }
+};
+
+el("poslista").onclick = e => {
+    const mas = e.target.closest("[data-mas]")?.dataset.mas;
+    const menos = e.target.closest("[data-menos]")?.dataset.menos;
+    const id = Number(mas || menos);
+
+    if (!id) {
+        return;
+    }
+
+    const delta = mas ? 1 : -1;
+
+    if (estado.modo === "vender") {
+        const p = pby(id);
+
+        if (delta > 0 && (estado.carrito.find(x => x.pid === id)?.qty || 0) >= (p?.stock || 0)) {
+            avisar(false);
+            toast(`Solo quedan ${p?.stock || 0} de ${p?.name || "este producto"}`);
+            return;
+        }
+
+        estado.carrito = cambiar(estado.carrito, id, delta, p?.stock ?? Infinity);
+    } else {
+        estado.recepcion = cambiar(estado.recepcion, id, delta);
+    }
+
+    pintar();
+};
+
+el("posaccion").onclick = () =>
+    estado.modo === "vender" ? abrirCobro() : guardarRecepcion();
+
+async function guardarRecepcion() {
+    if (estado.recepcion.length === 0 || estado.guardando) {
+        return;
+    }
+
+    estado.guardando = true;
+    pintar();
+
+    try {
+        const r = await api("/recepciones", {
+            method: "POST",
+            body: JSON.stringify({
+                items: estado.recepcion.map(x => ({ producto_id: x.pid, cantidad: x.qty }))
+            })
+        });
+
+        estado.recepcion = [];
+        await cargarDatos();
+        toast(`Listo: ${r.unidades} unidades sumadas al stock`);
+    } catch (error) {
+        toast(error.message);
+    } finally {
+        estado.guardando = false;
+        pintar();
+    }
+}
+
+// ---------------------------------------------------------------
+// Cobro: medio de pago y vuelto con un toque
+// ---------------------------------------------------------------
+
+const mostrar = (id, si = true) => el(id).classList.toggle("hidden", !si);
+
+function abrirCobro() {
+    if (estado.carrito.length === 0) {
+        return;
+    }
+
+    estado.medio = "EFECTIVO";
+    estado.recibido = totalDe(estado.carrito, products);
+    pintarCobro();
+    mostrar("poscobro");
+}
+
+function pintarCobro() {
+    const total = totalDe(estado.carrito, products);
+    const unidades = unidadesDe(estado.carrito);
+
+    el("cobrounidades").textContent = `Total · ${unidades} ${unidades === 1 ? "producto" : "productos"}`;
+    el("cobrototal").textContent = money(total);
+
+    el("cobromedios").innerHTML = MEDIOS.map(([clave, nombre]) =>
+        `<button type="button" class="pos-opcion${estado.medio === clave ? " on" : ""}" data-medio="${clave}" aria-pressed="${estado.medio === clave}">${nombre}</button>`
+    ).join("");
+
+    const efectivo = estado.medio === "EFECTIVO";
+    mostrar("cobroefectivo", efectivo);
+    mostrar("cobroqr", !efectivo);
+
+    if (efectivo) {
+        el("cobrobilletes").innerHTML = montosSugeridos(total).map((m, i) =>
+            `<button type="button" class="pos-opcion${estado.recibido === m ? " on" : ""}" data-recibido="${m}">${i === 0 ? "Exacto" : "S/ " + m}</button>`
+        ).join("");
+
+        el("cobrovuelto").textContent = money(vuelto(total, estado.recibido ?? total));
+    } else {
+        const qr = localStorage.getItem("ci_qr_" + estado.medio);
+        const nombre = estado.medio === "YAPE" ? "Yape" : "Plin";
+
+        el("cobroqrimg").classList.toggle("hidden", !qr);
+        el("cobroqrimg").alt = `QR de ${nombre} del negocio`;
+
+        if (qr) {
+            el("cobroqrimg").src = qr;
+        }
+
+        el("cobroqrtexto").textContent = qr
+            ? `Que lo escanee con ${nombre}. Confirma cuando veas el aviso del pago.`
+            : `Agrega una vez la imagen de tu QR de ${nombre} y aparecerá aquí en cada cobro.`;
+
+        el("cobroqrbotontexto").textContent = qr ? "Cambiar mi QR" : "Elegir la imagen de mi QR";
+    }
+}
+
+el("cobromedios").onclick = e => {
+    const medio = e.target.closest("[data-medio]")?.dataset.medio;
+
+    if (medio) {
+        estado.medio = medio;
+        pintarCobro();
+    }
+};
+
+el("cobrobilletes").onclick = e => {
+    const monto = e.target.closest("[data-recibido]")?.dataset.recibido;
+
+    if (monto) {
+        estado.recibido = Number(monto);
+        pintarCobro();
+    }
+};
+
+// El QR del negocio se guarda solo en este celular
+el("cobroqrarchivo").onchange = e => {
+    const archivo = e.target.files?.[0];
+
+    if (!archivo) {
+        return;
+    }
+
+    const lector = new FileReader();
+
+    lector.onload = () => {
+        const imagen = new Image();
+
+        imagen.onload = () => {
+            // Se reduce para que quepa en el almacenamiento del navegador
+            const lado = Math.min(600, imagen.width, imagen.height) || 600;
+            const lienzo = document.createElement("canvas");
+            const escala = lado / Math.max(imagen.width, imagen.height);
+            lienzo.width = Math.round(imagen.width * escala);
+            lienzo.height = Math.round(imagen.height * escala);
+            lienzo.getContext("2d").drawImage(imagen, 0, 0, lienzo.width, lienzo.height);
+
+            try {
+                localStorage.setItem("ci_qr_" + estado.medio, lienzo.toDataURL("image/png"));
+            } catch {
+                toast("La imagen es muy grande, prueba con otra");
+            }
+
+            pintarCobro();
+        };
+
+        imagen.src = lector.result;
+    };
+
+    lector.readAsDataURL(archivo);
+    e.target.value = "";
+};
+
+el("cobrovolver").onclick = () => mostrar("poscobro", false);
+
+el("cobrar").onclick = async () => {
+    if (estado.guardando) {
+        return;
+    }
+
+    estado.guardando = true;
+    el("cobrar").disabled = true;
+
+    try {
+        const venta = await api("/ventas", {
+            method: "POST",
+            body: JSON.stringify({
+                items: estado.carrito.map(x => ({ producto_id: x.pid, cantidad: x.qty })),
+                medio_pago: estado.medio,
+                recibido: estado.medio === "EFECTIVO" ? estado.recibido : undefined
+            })
+        });
+
+        estado.carrito = [];
+        mostrar("poscobro", false);
+
+        el("listototal").textContent = money(venta.total);
+        el("listovuelto").textContent = venta.vuelto > 0
+            ? `Da ${money(venta.vuelto)} de vuelto.`
+            : venta.medio_pago && venta.medio_pago !== "EFECTIVO"
+                ? `Pagado con ${venta.medio_pago === "YAPE" ? "Yape" : "Plin"}.`
+                : "Pago exacto.";
+        mostrar("poslisto");
+
+        await cargarDatos();
+    } catch (error) {
+        avisar(false);
+        toast(error.message);
+    } finally {
+        estado.guardando = false;
+        el("cobrar").disabled = false;
+        pintar();
+    }
+};
+
+el("listoseguir").onclick = () => {
+    mostrar("poslisto", false);
+    estado.ultimo = null;
+};
+
+// ---------------------------------------------------------------
+// Por acabarse
+// ---------------------------------------------------------------
+
+el("posalertas").onclick = () => {
+    const faltan = porAcabarse(products);
+
+    el("faltanlista").innerHTML = faltan.length === 0
+        ? '<p class="pos-vacio">Todo tiene stock suficiente.</p>'
+        : faltan.map(p => `
+            <div class="pos-fila">
+                <div class="pos-nombre"><b>${esc(p.name)}</b><small>Quedan ${p.stock}, mínimo ${p.min}</small></div>
+            </div>`).join("");
+
+    mostrar("posfaltan");
+};
+
+el("faltanvolver").onclick = () => mostrar("posfaltan", false);
+
+// ---------------------------------------------------------------
+// Código nuevo: crear el producto o registrarlo como caja
+// ---------------------------------------------------------------
+
+function abrirNuevo(codigo) {
+    estado.nuevo = { codigo, producto: null, unidades: 12, paso: 1 };
+    el("nuevobuscar").value = "";
+    pintarNuevo();
+    mostrar("posnuevo");
+}
+
+function pintarNuevo() {
+    const n = estado.nuevo;
+
+    el("nuevocodigo").textContent = n.codigo;
+    mostrar("nuevopaso1", n.paso === 1);
+    mostrar("nuevopaso2", n.paso === 2);
+    mostrar("nuevopaso3", n.paso === 3);
+
+    if (n.paso === 2) {
+        const q = el("nuevobuscar").value.trim().toLowerCase();
+
+        el("nuevoproductos").innerHTML = products
+            .filter(p => p.active && (p.name + " " + p.code).toLowerCase().includes(q))
+            .slice(0, 30)
+            .map(p => `<button type="button" data-producto="${p.id}"><b>${esc(p.name)}</b><small>${esc(p.code)} · stock ${p.stock}</small></button>`)
+            .join("") || '<p class="pos-vacio">Sin coincidencias.</p>';
+    }
+
+    if (n.paso === 3) {
+        el("nuevonombre").textContent = n.producto.name;
+        el("nuevounidades").textContent = n.unidades;
+        el("nuevorapidas").innerHTML = UNIDADES_CAJA.map(u =>
+            `<button type="button" class="pos-opcion${n.unidades === u ? " on" : ""}" data-unidades="${u}">${u}</button>`
+        ).join("");
+    }
+}
+
+el("nuevocerrar").onclick = () => mostrar("posnuevo", false);
+
+el("nuevocrear").onclick = () => {
+    const codigo = estado.nuevo.codigo;
+    mostrar("posnuevo", false);
+    open();
+    el("code").value = codigo;
+    el("name").focus();
+};
+
+el("nuevocaja").onclick = () => {
+    estado.nuevo.paso = 2;
+    pintarNuevo();
+};
+
+el("nuevobuscar").oninput = pintarNuevo;
+
+el("nuevoproductos").onclick = e => {
+    const id = e.target.closest("[data-producto]")?.dataset.producto;
+
+    if (id) {
+        estado.nuevo.producto = pby(id);
+        estado.nuevo.paso = 3;
+        pintarNuevo();
+    }
+};
+
+el("nuevorapidas").onclick = e => {
+    const u = e.target.closest("[data-unidades]")?.dataset.unidades;
+
+    if (u) {
+        estado.nuevo.unidades = Number(u);
+        pintarNuevo();
+    }
+};
+
+el("nuevomenos").onclick = () => {
+    estado.nuevo.unidades = Math.max(2, estado.nuevo.unidades - 1);
+    pintarNuevo();
+};
+
+el("nuevomas").onclick = () => {
+    estado.nuevo.unidades = Math.min(1000, estado.nuevo.unidades + 1);
+    pintarNuevo();
+};
+
+el("nuevoguardar").onclick = async () => {
+    const n = estado.nuevo;
+
+    try {
+        await api("/empaques", {
+            method: "POST",
+            body: JSON.stringify({
+                producto_id: n.producto.id,
+                codigo: n.codigo,
+                unidades: n.unidades
+            })
+        });
+
+        await cargarEmpaques();
+        mostrar("posnuevo", false);
+        toast(`Caja de ${n.unidades} guardada. La próxima vez se suma sola.`);
+        agregar(n.producto, n.unidades, true);
+    } catch (error) {
+        toast(error.message);
+    }
+};
+
+// ---------------------------------------------------------------
+// Inicio
+// ---------------------------------------------------------------
+
+document.addEventListener("ci:datos", () => {
+    estado.datosListos = true;
+
+    if (estado.abierto) {
+        pintar();
+    }
+});
+
+estado.datosListos = products.length > 0;
+
+document.querySelectorAll("[data-pos]").forEach(b => b.onclick = abrir);
+el("poscerrar").onclick = cerrar;
+el("possincamarareintentar").onclick = encenderCamara;
+
+// En el celular la app abre directo en el escáner
+if (matchMedia("(max-width: 700px)").matches) {
+    abrir();
+}
+
+// App instalable: el service worker guarda la app para que abra rápido
+if ("serviceWorker" in navigator && location.protocol === "https:") {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+}
