@@ -57,6 +57,11 @@ export class Escaner {
             throw new Error("Este navegador no permite usar la cámara (se necesita https)");
         }
 
+        // El lector (en iPhone, la copia de ZXing de casi 1 MB) se prepara
+        // mientras el celular pide permiso para la cámara
+        const detector = obtenerDetector();
+        this.alEstado?.("permiso");
+
         this.flujo = await navigator.mediaDevices.getUserMedia({
             audio: false,
             video: {
@@ -71,8 +76,10 @@ export class Escaner {
         this.video.muted = true;
         await this.video.play();
 
-        this.detector = await obtenerDetector();
+        this.alEstado?.("lector");
+        this.detector = await detector;
         this.activo = true;
+        this.alEstado?.("listo");
         this.buscar();
 
         return true;

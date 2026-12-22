@@ -5,7 +5,7 @@ html.pos-abierta, html.pos-abierta body { overflow: hidden }
 .conexion { z-index: 70 }
 #toast { z-index: 80 }
 
-.pos { position: fixed; inset: 0; z-index: 40; background: #0e0f13; color: #0e0f13; font: 14px Inter, 'DM Sans', sans-serif; display: flex; justify-content: center }
+.pos { position: fixed; top: 0; left: 0; right: 0; height: 100vh; height: 100dvh; z-index: 40; background: #0e0f13; color: #0e0f13; font: 14px Inter, 'DM Sans', sans-serif; display: flex; justify-content: center }
 .pos-app { position: relative; width: min(100%, 480px); height: 100%; display: flex; flex-direction: column; overflow: hidden }
 .pos button { font: inherit; cursor: pointer }
 .pos button:disabled { opacity: .45; cursor: default }
@@ -86,3 +86,23 @@ html.pos-abierta, html.pos-abierta body { overflow: hidden }
 .pos-paso strong { font: 700 40px 'Space Grotesk', sans-serif; min-width: 70px; text-align: center }
 
 @media (min-width: 700px) { .pos-app { border-left: 1px solid #ffffff1f; border-right: 1px solid #ffffff1f } }
+
+/* ===== Ajustes para el celular (iPhone y pantallas chicas) ===== */
+/* Escáner visible desde el primer cuadro, antes de que cargue pos.js */
+html.pos-inicio #pos.hidden { display: flex !important }
+html.pos-inicio, html.pos-inicio body { overflow: hidden }
+/* La barra inferior de Safari y la muesca no tapan los botones */
+.pos-arriba { top: max(12px, env(safe-area-inset-top)) }
+.pos-modo { top: calc(66px + env(safe-area-inset-top)) }
+.pos-hoja { padding-bottom: max(14px, env(safe-area-inset-bottom)) }
+/* iPhone agranda la página al tocar un campo con letra menor a 16 px y no vuelve */
+.pos input, .rp input, .rp select, .rp textarea, .pn input { font-size: 16px }
+/* Los botones de arriba se encogen en vez de salirse de la pantalla */
+.pos-arriba .pos-chip { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1 }
+.pos-arriba .pos-redondo { flex-shrink: 0 }
+@media (max-width: 380px) { .pos-chip-texto { display: none } .pos-chip { padding: 0 12px } }
+/* Qué está pasando mientras se abre la cámara o se prepara el lector */
+.pos-estado { position: absolute; left: 24px; right: 24px; top: 46%; margin: 0; transform: translateY(-50%); text-align: center; color: #fff; font-weight: 600; text-shadow: 0 1px 3px #000; pointer-events: none }
+.pos-estado.hidden { display: none }
+/* El aviso de "Conectando con el servidor" va sobre la cámara, sin tapar los botones */
+html.pos-abierta .conexion, html.pos-inicio .conexion { top: calc(118px + env(safe-area-inset-top)); left: 16px; right: 16px; border-radius: 12px }

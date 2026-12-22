@@ -147,6 +147,8 @@ async function cargarDatos() {
         products = productos.map(adaptarProducto);
         moves = movimientos.map(adaptarMovimiento);
         sales = ventas;
+
+        guardarCopia({ productos, ventas, proveedores, pedidos });
         suppliers = proveedores;
         orders = pedidos;
 
@@ -703,5 +705,45 @@ $("csv").onclick = () => {
     toast("CSV descargado");
 };
 
+// ---------------------------------------------------------------
+// Copia local de los datos: la app (y el escáner) abre al instante con lo
+// último que vio mientras la API responde. Vender y recibir siempre pasan
+// por la API, que valida el stock real.
+// ---------------------------------------------------------------
+
+const COPIA = "ci_datos";
+
+function guardarCopia(datos) {
+    try {
+        localStorage.setItem(COPIA, JSON.stringify({
+            ...datos,
+            ventas: datos.ventas.slice(0, 200),
+            guardado: Date.now()
+        }));
+    } catch {
+        // Sin espacio en el navegador: se sigue sin copia
+    }
+}
+
+function usarCopia() {
+    try {
+        const c = JSON.parse(localStorage.getItem(COPIA) || "null");
+
+        if (!c || !Array.isArray(c.productos)) {
+            return;
+        }
+
+        products = c.productos.map(adaptarProducto);
+        sales = c.ventas || [];
+        suppliers = c.proveedores || [];
+        orders = c.pedidos || [];
+
+        render();
+    } catch {
+        // Copia dañada: se espera a la API
+    }
+}
+
 // Inicializar aplicación
+usarCopia();
 cargarDatos();
