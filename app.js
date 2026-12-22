@@ -11,6 +11,23 @@ let suppliers = [];   // Fase 3: proveedores
 let orders = [];      // Fase 3: órdenes de compra en borrador o enviadas
 let cart = [];
 
+// Sesión: { token, usuario: { id, nombre, rol, bodega, bodega_id } }
+// Cada bodega entra con su cuenta y la API le devuelve solo sus datos.
+const SESION = "ci_sesion";
+let sesion = leerSesion();
+
+function leerSesion() {
+    try {
+        const s = JSON.parse(localStorage.getItem(SESION) || "null");
+        return s && s.token && s.usuario ? s : null;
+    } catch {
+        return null;
+    }
+}
+
+const esDueno = () => sesion?.usuario?.rol === "dueno";
+window.ciSesion = () => sesion;
+
 const $ = x => document.getElementById(x);
 
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({
@@ -63,12 +80,19 @@ async function api(ruta, opciones = {}) {
     );
 
     let respuesta;
+    const publica = ruta.startsWith("/auth/entrar") || ruta.startsWith("/auth/registro");
+
+    if (!sesion && !publica) {
+        clearTimeout(aviso);
+        throw new Error("Inicia sesión para continuar");
+    }
 
     try {
         respuesta = await fetch(API + ruta, {
             ...opciones,
             headers: {
                 "Content-Type": "application/json",
+                ...(sesion && !publica ? { Authorization: "Bearer " + sesion.token } : {}),
                 ...(opciones.headers || {})
             }
         });
@@ -90,12 +114,155 @@ async function api(ruta, opciones = {}) {
         }
     }
 
+    // La sesión venció o el dueño desactivó a esta persona: se vuelve a la entrada
+    if (respuesta.status === 401 && !publica) {
+        cerrarSesion(datos.error || "Tu sesión terminó. Entra de nuevo.");
+        throw new Error(datos.error || "Inicia sesión para continuar");
+    }
+
     if (!respuesta.ok) {
         throw new Error(datos.error || "Error en la API");
     }
 
     return datos;
 }
+
+// ---------------------------------------------------------------
+// Entrar, crear bodega y salir
+// ---------------------------------------------------------------
+
+function iniciales(nombre) {
+    return String(nombre || "?").trim().split(/\s+/).slice(0, 2).map(p => p[0]).join("").toUpperCase();
+}
+
+// Muestra quién atiende y oculta lo que es solo del dueño (data-dueno)
+function aplicarSesion() {
+    const u = sesion?.usuario;
+    document.body.classList.toggle("rol-cajero", !!u && u.rol !== "dueno");
+    document.documentElement.classList.toggle("sin-sesion", !u);
+
+    // El ajuste de stock es del dueño
+    [...$("type").options].forEach(o => {
+        if (o.hasAttribute("data-dueno")) {
+            o.disabled = !u || u.rol !== "dueno";
+        }
+    });
+
+    if (!u) {
+        return;
+    }
+
+    $("uinicial").textContent = iniciales(u.nombre);
+    $("unombre").textContent = u.nombre;
+    $("ubodega").textContent = (u.rol === "dueno" ? "Dueño · " : "Cajero · ") + u.bodega;
+    $("brandbodega").textContent = u.bodega;
+
+    // El panel (Tu bodega) muestra ganancias: el cajero empieza en Productos
+    if (!esDueno() && !$("dashboard").classList.contains("hidden")) {
+        view("products");
+    }
+}
+
+function mostrarEntrada(mensaje = "") {
+    $("entrada").classList.remove("hidden");
+    enError(mensaje);
+}
+
+function enError(mensaje) {
+    document.querySelectorAll(".en-error").forEach(p => {
+        p.textContent = mensaje;
+        p.classList.toggle("hidden", !mensaje);
+    });
+}
+
+function guardarSesion(nueva) {
+    const habia = !!sesion;
+    const otraPersona = sesion?.usuario?.id !== nueva.usuario.id ||
+        sesion?.usuario?.bodega_id !== nueva.usuario.bodega_id;
+
+    sesion = { token: nueva.token, usuario: nueva.usuario };
+    localStorage.setItem(SESION, JSON.stringify(sesion));
+
+    // La copia local y las pantallas abiertas tienen datos de quien estaba antes
+    // (por ejemplo, costos del dueño): se empieza de cero
+    if (otraPersona) {
+        localStorage.removeItem(COPIA);
+
+        if (habia) {
+            location.reload();
+            return;
+        }
+    }
+
+    $("entrada").classList.add("hidden");
+    enError("");
+    aplicarSesion();
+    cargarDatos();
+    document.dispatchEvent(new Event("ci:sesion"));
+}
+
+// Al salir se recarga la app: así ninguna pantalla guarda datos de quien salió
+function cerrarSesion(mensaje = "") {
+    sesion = null;
+    localStorage.removeItem(SESION);
+    localStorage.removeItem(COPIA);
+
+    if (mensaje) {
+        sessionStorage.setItem("ci_aviso_entrada", mensaje);
+    }
+
+    location.reload();
+}
+
+async function enviarEntrada(ruta, cuerpo, boton) {
+    boton.disabled = true;
+    enError("");
+
+    try {
+        guardarSesion(await api(ruta, { method: "POST", body: JSON.stringify(cuerpo) }));
+        boton.form?.reset();
+    } catch (error) {
+        enError(error.message);
+    } finally {
+        boton.disabled = false;
+    }
+}
+
+document.querySelectorAll("[data-en]").forEach(b => b.onclick = () => {
+    const crear = b.dataset.en === "crear";
+    document.querySelectorAll("[data-en]").forEach(x => {
+        x.classList.toggle("on", x === b);
+        x.setAttribute("aria-selected", String(x === b));
+    });
+    $("enentrar").classList.toggle("hidden", crear);
+    $("encrear").classList.toggle("hidden", !crear);
+    enError("");
+    (crear ? $("enbodega") : $("encel")).focus();
+});
+
+$("enentrar").onsubmit = e => {
+    e.preventDefault();
+    enviarEntrada("/auth/entrar", {
+        celular: $("encel").value,
+        password: $("enpass").value
+    }, e.submitter || $("enentrar").querySelector("button"));
+};
+
+$("encrear").onsubmit = e => {
+    e.preventDefault();
+    enviarEntrada("/auth/registro", {
+        bodega: $("enbodega").value,
+        nombre: $("ennombre").value,
+        celular: $("encel2").value,
+        password: $("enpass2").value
+    }, e.submitter || $("encrear").querySelector("button"));
+};
+
+document.querySelectorAll("[data-salir]").forEach(b => b.onclick = () => {
+    if (confirm("¿Cerrar sesión en este equipo?")) {
+        cerrarSesion();
+    }
+});
 
 // Convertir los nombres de la base de datos
 // a los nombres utilizados por el frontend
@@ -227,10 +394,10 @@ function render() {
                 </span>
             </td>
             <td>
-                <button class="secondary" data-edit="${p.id}">
+                <button class="secondary" data-edit="${p.id}" data-dueno>
                     Editar
                 </button>
-                <button class="secondary" data-off="${p.id}">
+                <button class="secondary" data-off="${p.id}" data-dueno>
                     Desactivar
                 </button>
             </td>
@@ -762,6 +929,8 @@ function guardarCopia(datos) {
     try {
         localStorage.setItem(COPIA, JSON.stringify({
             ...datos,
+            usuario: sesion?.usuario?.id,
+            bodega: sesion?.usuario?.bodega_id,
             ventas: datos.ventas.slice(0, 200),
             guardado: Date.now()
         }));
@@ -774,7 +943,9 @@ function usarCopia() {
     try {
         const c = JSON.parse(localStorage.getItem(COPIA) || "null");
 
-        if (!c || !Array.isArray(c.productos)) {
+        // Solo la copia de quien tiene la sesión abierta
+        if (!c || !Array.isArray(c.productos) || !sesion ||
+            c.usuario !== sesion.usuario.id || c.bodega !== sesion.usuario.bodega_id) {
             return;
         }
 
@@ -789,6 +960,19 @@ function usarCopia() {
     }
 }
 
-// Inicializar aplicación
-usarCopia();
-cargarDatos();
+// Inicializar aplicación: sin sesión se muestra la entrada
+aplicarSesion();
+
+if (sesion) {
+    usarCopia();
+    cargarDatos();
+    // Confirma con la API quién es (por si cambió el nombre de la bodega o el rol)
+    api("/auth/yo").then(u => {
+        sesion.usuario = u;
+        localStorage.setItem(SESION, JSON.stringify(sesion));
+        aplicarSesion();
+    }).catch(() => {});
+} else {
+    mostrarEntrada(sessionStorage.getItem("ci_aviso_entrada") || "");
+    sessionStorage.removeItem("ci_aviso_entrada");
+}

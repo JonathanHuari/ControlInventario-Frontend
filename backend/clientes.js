@@ -13,6 +13,10 @@ const DIA_MS = 24 * 60 * 60 * 1000;
 const LIMA_MS = 5 * 60 * 60 * 1000;
 const MEDIOS_ABONO = ["EFECTIVO", "YAPE", "PLIN"];
 
+// Tope con el que la app registra a un cliente nuevo (el mismo que propone fiado.js).
+// El cajero registra clientes con este tope; cambiarlo es decisión del dueño.
+const TOPE_INICIAL = 50;
+
 const redondear = n => Math.round((Number(n) || 0) * 100) / 100;
 
 // "2026-12-22 17:05:00" (UTC, como lo guarda SQLite) -> milisegundos
@@ -271,12 +275,17 @@ async function manejarClientes(req, res, ruta, url, { db, responder, leerBody, E
     if (req.method === "POST" && ruta === "/api/clientes") {
         const cuerpo = await leerBody(req);
 
+        const datos = leerCliente(cuerpo, ErrorHttp, true);
+
         // El tope de fiado lo pone el dueño; el cajero registra con el tope de siempre
-        if (cuerpo.tope !== undefined) {
-            exigirDueno(yo, "El tope de fiado lo pone el dueño");
+        if (yo.rol !== "dueno") {
+            if (datos.tope !== undefined && datos.tope !== TOPE_INICIAL) {
+                exigirDueno(yo, "El tope de fiado lo pone el dueño");
+            }
+
+            datos.tope = TOPE_INICIAL;
         }
 
-        const datos = leerCliente(cuerpo, ErrorHttp, true);
         const r = await db.execute({
             sql: "INSERT INTO clientes (bodega_id, nombre, celular, nota, tope) VALUES (?, ?, ?, ?, ?)",
             args: [B, datos.nombre, datos.celular ?? null, datos.nota ?? "", datos.tope ?? null]
@@ -294,11 +303,19 @@ async function manejarClientes(req, res, ruta, url, { db, responder, leerBody, E
             throw new ErrorHttp(400, "Falta el cliente");
         }
 
-        if (cuerpo.tope !== undefined) {
-            exigirDueno(yo, "El tope de fiado lo pone el dueño");
+        const datos = leerCliente(cuerpo, ErrorHttp, false);
+
+        // El cajero puede corregir nombre, celular o nota; el tope solo si no cambia
+        if (yo.rol !== "dueno" && datos.tope !== undefined) {
+            const actual = await unCliente(db, B, id);
+
+            if (actual && actual.tope !== datos.tope) {
+                exigirDueno(yo, "El tope de fiado lo pone el dueño");
+            }
+
+            delete datos.tope;
         }
 
-        const datos = leerCliente(cuerpo, ErrorHttp, false);
         const campos = Object.keys(datos);
 
         if (campos.length > 0) {

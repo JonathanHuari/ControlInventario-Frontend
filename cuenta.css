@@ -1,0 +1,44 @@
+/* ===== Cuentas por bodega: entrada (entrar o crear bodega) y vista del cajero ===== */
+
+.en { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; padding: max(24px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom)); background: #0e0f13; color: #fff; overflow-y: auto }
+.en.hidden { display: none }
+.en-caja { width: 100%; max-width: 400px }
+.en-marca { display: flex; align-items: center; gap: 10px; margin-bottom: 28px; font: 700 15px 'Space Grotesk', Inter, sans-serif; color: #c9ccd4 }
+.en-marca b { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: #c6f432; color: #0e0f13 }
+.en h1 { margin: 0 0 8px; font: 700 30px/1.1 'Space Grotesk', Inter, sans-serif; letter-spacing: -.5px }
+.en-sub { margin: 0 0 24px; color: #a9adb8; font: 15px/1.45 Inter, sans-serif }
+
+.en-pestanas { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin-bottom: 20px; border-radius: 24px; background: #ffffff14 }
+.en-pestanas button { min-height: 44px; border: 0; border-radius: 20px; background: transparent; color: #c9ccd4; font: 600 15px Inter, sans-serif; cursor: pointer }
+.en-pestanas button.on { background: #c6f432; color: #0e0f13 }
+
+.en-form { display: grid; gap: 14px }
+.en-form.hidden { display: none }
+.en-form label { display: grid; gap: 6px; color: #c9ccd4; font: 600 14px Inter, sans-serif }
+.en-form label small { color: #7d818c; font-weight: 500 }
+/* 16 px para que el iPhone no haga zoom al escribir */
+.en-form input { width: 100%; min-height: 52px; padding: 0 16px; border: 1px solid #ffffff26; border-radius: 16px; background: #181a21; color: #fff; font: 16px Inter, sans-serif; box-sizing: border-box }
+.en-form input:focus { outline: 2px solid #c6f432; outline-offset: 1px; border-color: transparent }
+.en-boton { min-height: 56px; margin-top: 6px; border: 0; border-radius: 28px; background: #c6f432; color: #0e0f13; font: 700 17px 'Space Grotesk', Inter, sans-serif; cursor: pointer }
+.en-boton:disabled { opacity: .6; cursor: wait }
+.en-error { margin: 0; padding: 12px 14px; border-radius: 14px; background: #ff8a3d1f; color: #ffb27d; font: 500 14px/1.4 Inter, sans-serif }
+.en-error.hidden { display: none }
+
+/* Sin sesión no se muestra nada detrás de la entrada */
+html.sin-sesion body > :not(.en):not(.conexion):not(script) { visibility: hidden }
+
+/* Quién atiende, en el menú */
+.user { display: flex; align-items: center; gap: 10px }
+.user > span { flex: 1; min-width: 0 }
+.user > span > span, .user small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.user-salir { padding: 8px 12px; border: 1px solid #ffffff26; border-radius: 16px; background: transparent; color: #c9ccd4; font: 600 13px Inter, sans-serif; cursor: pointer }
+.user-salir:hover { background: #ffffff14; color: #fff }
+
+/* El cajero no ve lo que es del dueño: ganancias, precios y costos, pedidos al proveedor y topes */
+body.rol-cajero [data-dueno],
+body.rol-cajero #poshoy,
+body.rol-cajero [data-enviar],
+body.rol-cajero [data-cancelar],
+body.rol-cajero [data-editar-proveedor],
+body.rol-cajero .fd-tope-elegir { display: none !important }
+body.rol-cajero fieldset:has([data-form-tope]) { display: none !important }

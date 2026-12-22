@@ -27,9 +27,52 @@
     <link rel="stylesheet" href="reporte.css">
     <link rel="stylesheet" href="fiado.css">
     <link rel="stylesheet" href="estilo.css">
+    <link rel="stylesheet" href="cuenta.css">
 </head>
 
 <body>
+
+    <!-- ENTRADA: entrar con celular y contraseña, o crear una bodega nueva -->
+    <section id="entrada" class="en hidden" aria-labelledby="entitulo">
+        <div class="en-caja">
+            <div class="en-marca"><b>CI</b><span>ControlInventario</span></div>
+            <h1 id="entitulo">Tu bodega en el celular</h1>
+            <p class="en-sub">Vende escaneando, sabe cuánto ganas y que no te falte mercadería.</p>
+
+            <div class="en-pestanas" role="tablist" aria-label="Entrar o crear bodega">
+                <button type="button" role="tab" data-en="entrar" class="on" aria-selected="true">Entrar</button>
+                <button type="button" role="tab" data-en="crear" aria-selected="false">Crear mi bodega</button>
+            </div>
+
+            <form class="en-form" id="enentrar" novalidate>
+                <label>Celular
+                    <input id="encel" type="tel" inputmode="tel" autocomplete="username" placeholder="999 999 999" required>
+                </label>
+                <label>Contraseña
+                    <input id="enpass" type="password" autocomplete="current-password" required>
+                </label>
+                <p class="en-error hidden" role="alert"></p>
+                <button class="en-boton">Entrar</button>
+            </form>
+
+            <form class="en-form hidden" id="encrear" novalidate>
+                <label>Nombre de tu bodega
+                    <input id="enbodega" autocomplete="organization" placeholder="Bodega Rosita" maxlength="60" required>
+                </label>
+                <label>Tu nombre
+                    <input id="ennombre" autocomplete="name" maxlength="60" required>
+                </label>
+                <label>Celular
+                    <input id="encel2" type="tel" inputmode="tel" autocomplete="username" placeholder="999 999 999" required>
+                </label>
+                <label>Contraseña <small>(mínimo 8 letras o números)</small>
+                    <input id="enpass2" type="password" autocomplete="new-password" minlength="8" required>
+                </label>
+                <p class="en-error hidden" role="alert"></p>
+                <button class="en-boton">Crear y empezar a vender</button>
+            </form>
+        </div>
+    </section>
 
     <!-- AVISO DE CONEXIÓN (arranque en frío de Render) -->
     <div class="conexion hidden" id="conexion">
@@ -41,7 +84,7 @@
             <b>CI</b>
             <span>
                 <strong>ControlInventario</strong>
-                <small>Gestión de stock</small>
+                <small id="brandbodega">Gestión de stock</small>
             </span>
         </div>
 
@@ -50,7 +93,7 @@
                 ◉ Escanear
             </button>
 
-            <button class="active" data-view="dashboard">
+            <button class="active" data-view="dashboard" data-dueno>
                 ▦ Tu bodega
             </button>
 
@@ -80,11 +123,12 @@
         </nav>
 
         <div class="user">
-            <b>AD</b>
+            <b id="uinicial">·</b>
             <span>
-                Administrador
-                <small>Sistema de inventario</small>
+                <span id="unombre">Sin sesión</span>
+                <small id="ubodega"></small>
             </span>
+            <button type="button" class="user-salir" data-salir aria-label="Cerrar sesión" title="Cerrar sesión">Salir</button>
         </div>
     </aside>
 
@@ -101,7 +145,7 @@
                     ◉ Escanear
                 </button>
 
-                <button class="primary" id="new">
+                <button class="primary" id="new" data-dueno>
                     ＋ Nuevo producto
                 </button>
             </div>
@@ -131,7 +175,7 @@
                     <p>Registra y administra los artículos.</p>
                 </div>
 
-                <button class="primary" id="add">
+                <button class="primary" id="add" data-dueno>
                     ＋ Registrar producto
                 </button>
             </div>
@@ -195,7 +239,7 @@
                             <select id="type">
                                 <option>Entrada</option>
                                 <option>Salida</option>
-                                <option>Ajuste</option>
+                                <option data-dueno>Ajuste</option>
                             </select>
                         </label>
 

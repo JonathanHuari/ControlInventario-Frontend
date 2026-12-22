@@ -286,7 +286,11 @@ test("cajero: vende, fía, cobra y recibe, sin ver costos ni hacer lo del dueño
     assert.equal((await post("/clientes/abono", { cliente_id: A.cliente, monto: 1 })).status, 201);
     assert.equal((await post("/movimientos", { producto_id: A.coca, tipo: "ENTRADA", cantidad: 6 })).status, 201);
     assert.equal((await post("/recepciones", { items: [{ producto_id: A.coca, cantidad: 6 }] })).status, 201);
-    assert.equal((await post("/clientes", { nombre: "Don Pepe" })).status, 201);
+    const pepe = await post("/clientes", { nombre: "Don Pepe", tope: 50 });
+    assert.equal(pepe.status, 201);
+    assert.equal(pepe.datos.tope, 50);
+    // Corregir su celular mandando el mismo tope (como lo hace la app) sí puede
+    assert.equal((await post("/clientes/actualizar", { id: pepe.datos.id, celular: "987654321", tope: 50 })).status, 200);
     assert.equal((await post("/pedidos/agregar", { producto_id: A.coca, cantidad: 24 })).status, 200);
 
     const ventas = (await llamar("/ventas", { token: t })).datos;
