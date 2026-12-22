@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
     resolverCodigo, esRepetido, sumar, cambiar, totalDe, unidadesDe,
-    montosSugeridos, vuelto, masVendidos, ventasDeHoy, porAcabarse
+    montosSugeridos, vuelto, masVendidos, ventasDeHoy, porAcabarse, buscarEnLista
 } from "../pos-logica.js";
 
 const productos = [
@@ -13,6 +13,18 @@ const productos = [
     { id: 4, name: "Producto viejo", code: "VIEJO", price: 1, stock: 5, min: 1, active: false }
 ];
 const empaques = [{ producto_id: 2, codigo: "17751234000014", unidades: 12 }];
+
+test("se escanea por el código de barras y también por el código interno", () => {
+    const lista = [
+        { id: 7, name: "Gaseosa", code: "PROD015", barcode: "7750001000011", price: 2.5, stock: 5, min: 1, active: true },
+        { id: 8, name: "Pan", code: "PROD016", barcode: "", price: 0.2, stock: 50, min: 1, active: true }
+    ];
+
+    assert.equal(resolverCodigo("7750001000011", lista).producto.id, 7);
+    assert.equal(resolverCodigo("prod016", lista).producto.id, 8);
+    assert.equal(resolverCodigo("", lista), null);
+    assert.equal(buscarEnLista(lista, "77500010").length, 1);
+});
 
 test("un código de producto suma 1 y uno de caja suma sus unidades", () => {
     assert.equal(resolverCodigo(" 7751234000016 ", productos, empaques).producto.id, 2);
@@ -29,11 +41,35 @@ test("un código de producto suma 1 y uno de caja suma sus unidades", () => {
 });
 
 test("el mismo código frente a la cámara no se suma dos veces seguidas", () => {
-    const ultimo = { codigo: "PAN", momento: 1000 };
-    assert.equal(esRepetido("pan", ultimo, 1800), true);
-    assert.equal(esRepetido("pan", ultimo, 2600), false);
-    assert.equal(esRepetido("7751234000016", ultimo, 1100), false);
+    const ultimo = { codigo: "PAN", momento: 1000, visto: 1000 };
+    assert.equal(esRepetido("pan", ultimo, 1500), true);
+
+    // Sigue frente a la cámara: aunque pase el tiempo, no se vuelve a sumar
+    ultimo.visto = 1500;
+    assert.equal(esRepetido("pan", ultimo, 2200), true);
+
+    // Se retiró y volvió a apuntar: suma otra unidad
+    ultimo.visto = 2200;
+    assert.equal(esRepetido("pan", ultimo, 3100), false);
+
+    assert.equal(esRepetido("7751234000016", ultimo, 2300), false);
     assert.equal(esRepetido("pan", null, 1100), false);
+});
+
+test("buscar en la lista sin tildes, por palabras y con lo más vendido primero", () => {
+    const lista = [
+        ...productos,
+        { id: 5, name: "Azúcar rubia 1 kg", code: "7750002", price: 4, stock: 9, min: 2, active: true },
+        { id: 6, name: "Leche condensada", code: "7750003", price: 5, stock: 3, min: 2, active: true }
+    ];
+    const ventas = [{ detalle: [{ producto_id: 6, cantidad: 5 }] }];
+
+    assert.deepEqual(buscarEnLista(lista, "azucar", ventas).map(p => p.id), [5]);
+    assert.deepEqual(buscarEnLista(lista, "LECHE", ventas).map(p => p.id), [6, 2]);
+    assert.deepEqual(buscarEnLista(lista, "leche evap", ventas).map(p => p.id), [2]);
+    assert.deepEqual(buscarEnLista(lista, "7750003", ventas).map(p => p.id), [6]);
+    assert.equal(buscarEnLista(lista, "", ventas)[0].id, 6);
+    assert.ok(!buscarEnLista(lista, "viejo", ventas).length);
 });
 
 test("escanear de nuevo suma uno, lo último queda arriba y no pasa del stock", () => {

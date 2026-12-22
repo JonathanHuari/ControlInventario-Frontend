@@ -37,6 +37,8 @@ node --test test/*.test.mjs               # lógica del escáner (Fase 2), Repon
 
 En el celular la app abre directo en la cámara. **Vender**: cada lectura suma una unidad, los botones de arriba suman lo más vendido y **Cobrar** pide solo el medio de pago y el billete con que pagan. **Recibir**: escanear el código de una caja suma todas sus unidades; un código que no existe se puede registrar como producto nuevo o como caja de un producto. Sin cámara se puede escribir el código o usar un lector USB.
 
+Para vender varios seguidos basta con escanear uno tras otro; el mismo producto suma otra unidad al retirarlo y volver a apuntar. **Buscar en la lista** agrega productos tocando, sin escanear. Cada producto nuevo recibe solo un código interno correlativo (`PROD015`, `PROD016`…, siguiendo al mayor `PROD` existente) y el código de barras es opcional; se escanea por el código de barras o por el interno.
+
 La cámara del navegador solo funciona en https (GitHub Pages lo es). El lector usa el `BarcodeDetector` del navegador cuando existe y, si no (iPhone), la copia de ZXing en `vendor/barcode-detector/`. La app se puede instalar en el celular desde el menú del navegador.
 
 ## Reponer: orden de compra por WhatsApp (Fase 3)

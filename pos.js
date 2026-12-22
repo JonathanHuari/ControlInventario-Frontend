@@ -5,7 +5,8 @@
 import { Escaner, avisar, obtenerDetector } from "./escaner.js";
 import {
     resolverCodigo, esRepetido, sumar, cambiar, totalDe, unidadesDe,
-    montosSugeridos, vuelto, masVendidos, ventasDeHoy, porAcabarse, normalizarCodigo
+    montosSugeridos, vuelto, masVendidos, ventasDeHoy, porAcabarse, normalizarCodigo,
+    buscarEnLista
 } from "./pos-logica.js";
 import { htmlClientesCobro, htmlTopeCobro, topeCobro, clientePorId, recargarClientes, abrirFiado } from "./fiado.js";
 
@@ -13,7 +14,8 @@ const el = id => document.getElementById(id);
 
 const ICONO = {
     menos: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>',
-    mas: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>'
+    mas: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+    buscar: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>'
 };
 
 // Fase 4 (E08): Fiado aparece solo si se eligió a quién
@@ -121,11 +123,18 @@ async function cargarEmpaques() {
 function leer(codigo) {
     const ahora = Date.now();
 
-    if (esRepetido(codigo, estado.ultimo, ahora) || !estado.abierto) {
+    if (!estado.abierto) {
         return;
     }
 
-    estado.ultimo = { codigo: normalizarCodigo(codigo), momento: ahora };
+    // Mientras el mismo producto siga frente a la cámara no se suma otra vez;
+    // al retirarlo y volver a apuntar, sí (así se escanean varios seguidos)
+    if (esRepetido(codigo, estado.ultimo, ahora)) {
+        estado.ultimo.visto = ahora;
+        return;
+    }
+
+    estado.ultimo = { codigo: normalizarCodigo(codigo), momento: ahora, visto: ahora };
 
     // Con un panel abierto (cobro, alta de caja, pedidos) no se suma nada
     if (document.querySelector(".pos-panel:not(.hidden), .rp:not(.hidden)")) {
@@ -209,6 +218,8 @@ document.addEventListener("keydown", e => {
     teclado.ultima = ahora;
 
     if (e.key === "Enter" && teclado.texto.length >= 4) {
+        // Cada lectura del lector USB es intencional, aunque repita el código
+        estado.ultimo = null;
         leer(teclado.texto);
         teclado.texto = "";
     } else if (e.key.length === 1) {
@@ -250,12 +261,14 @@ function pintar() {
     el("posbadge").textContent = faltan.length;
     el("posbadge").classList.toggle("hidden", faltan.length === 0);
 
-    // Botones de un toque con lo más vendido (solo al vender)
-    el("posrapidos").innerHTML = vender
-        ? masVendidos(sales, products).map(p =>
-            `<button type="button" data-rapido="${p.id}">+ ${esc(p.name)}</button>`
-        ).join("")
-        : "";
+    // Buscar en la lista sin escanear y, al vender, botones de un toque con lo más vendido
+    el("posrapidos").innerHTML =
+        `<button type="button" class="pos-buscarchip" data-catalogo>${ICONO.buscar} Buscar en la lista</button>` +
+        (vender
+            ? masVendidos(sales, products).map(p =>
+                `<button type="button" data-rapido="${p.id}">+ ${esc(p.name)}</button>`
+            ).join("")
+            : "");
 
     el("postitulo").textContent = vender ? "" : "Llegó del proveedor";
     el("postitulo").classList.toggle("hidden", vender);
@@ -391,6 +404,11 @@ el("modovender").onclick = () => { estado.modo = "vender"; estado.ultimo = null;
 el("modorecibir").onclick = () => { estado.modo = "recibir"; estado.ultimo = null; pintar(); };
 
 el("posrapidos").onclick = e => {
+    if (e.target.closest("[data-catalogo]")) {
+        abrirCatalogo();
+        return;
+    }
+
     const id = e.target.closest("[data-rapido]")?.dataset.rapido;
 
     if (id) {
@@ -404,12 +422,13 @@ el("poslista").onclick = e => {
     const menos = e.target.closest("[data-menos]")?.dataset.menos;
     const id = Number(mas || menos);
 
-    if (!id) {
-        return;
+    if (id) {
+        cambiarCantidad(id, mas ? 1 : -1);
     }
+};
 
-    const delta = mas ? 1 : -1;
-
+// + y − sobre una fila de la venta o de lo que llegó
+function cambiarCantidad(id, delta) {
     if (estado.modo === "vender") {
         const p = pby(id);
 
@@ -424,6 +443,91 @@ el("poslista").onclick = e => {
         estado.recepcion = cambiar(estado.recepcion, id, delta);
     }
 
+    pintar();
+}
+
+// ---------------------------------------------------------------
+// Buscar en la lista: agregar productos tocando, sin escanear.
+// Sirve para lo que no tiene código, o cuando es más rápido buscarlo.
+// ---------------------------------------------------------------
+
+function abrirCatalogo() {
+    el("catalogobuscar").value = "";
+    pintarCatalogo();
+    mostrar("poscatalogo");
+}
+
+function pintarCatalogo() {
+    const vender = estado.modo === "vender";
+    const lista = vender ? estado.carrito : estado.recepcion;
+    const cuanto = id => lista.find(x => x.pid === id)?.qty || 0;
+
+    // Al recibir un pedido, solo lo que se pidió
+    const base = !vender && estado.pedido
+        ? products.filter(p => estado.pedido.items.some(i => i.producto_id === p.id))
+        : products;
+
+    const encontrados = buscarEnLista(base, el("catalogobuscar").value, sales).slice(0, 60);
+
+    el("catalogotitulo").textContent = vender ? "Agregar a la venta" : "Agregar a lo que llegó";
+
+    el("catalogolista").innerHTML = encontrados.length === 0
+        ? '<p class="pos-vacio">No hay productos con ese nombre o código.</p>'
+        : encontrados.map(p => {
+            const n = cuanto(p.id);
+            const agotado = vender && p.stock <= 0;
+            const detalle = vender
+                ? (agotado ? "Sin stock" : `${money(p.price)} · quedan ${p.stock}`)
+                : `Hay ${p.stock}`;
+
+            return `
+                <div class="pos-fila pos-cat${n > 0 ? " elegido" : ""}">
+                    <button type="button" class="pos-cat-nombre" data-cat-mas="${p.id}" ${agotado ? "disabled" : ""}>
+                        <b>${esc(p.name)}</b><small>${detalle}</small>
+                    </button>
+                    ${n > 0 ? `
+                        <button type="button" class="pos-menos" data-cat-menos="${p.id}" aria-label="Quitar uno de ${esc(p.name)}">${ICONO.menos}</button>
+                        <span class="pos-cat-cant" aria-label="${n} en la ${vender ? "venta" : "recepción"}">${n}</span>` : ""}
+                    <button type="button" class="pos-mas" data-cat-mas="${p.id}" aria-label="Agregar uno de ${esc(p.name)}" ${agotado ? "disabled" : ""}>${ICONO.mas}</button>
+                </div>`;
+        }).join("");
+
+    const accion = el("catalogolisto");
+
+    if (vender) {
+        accion.innerHTML = `<span>Listo · ${unidadesDe(estado.carrito)} en la venta</span><span>${money(totalDe(estado.carrito, products))}</span>`;
+    } else {
+        accion.innerHTML = `<span>Listo · ${unidadesDe(estado.recepcion)} unidades</span><span></span>`;
+    }
+}
+
+el("catalogobuscar").oninput = pintarCatalogo;
+
+// Enter en el buscador agrega el primero de la lista (útil con teclado)
+el("catalogobuscar").onkeydown = e => {
+    if (e.key === "Enter") {
+        e.preventDefault();
+        el("catalogolista").querySelector("[data-cat-mas]:not(:disabled)")?.click();
+    }
+};
+
+el("catalogolista").onclick = e => {
+    const mas = e.target.closest("[data-cat-mas]")?.dataset.catMas;
+    const menos = e.target.closest("[data-cat-menos]")?.dataset.catMenos;
+
+    if (mas) {
+        const p = pby(mas);
+        p && agregar(p, 1);
+    } else if (menos) {
+        cambiarCantidad(Number(menos), -1);
+    }
+
+    pintarCatalogo();
+};
+
+el("catalogovolver").onclick = el("catalogolisto").onclick = () => {
+    mostrar("poscatalogo", false);
+    estado.ultimo = null;
     pintar();
 };
 
@@ -711,7 +815,7 @@ function pintarNuevo() {
         const q = el("nuevobuscar").value.trim().toLowerCase();
 
         el("nuevoproductos").innerHTML = products
-            .filter(p => p.active && (p.name + " " + p.code).toLowerCase().includes(q))
+            .filter(p => p.active && (p.name + " " + p.code + " " + p.barcode).toLowerCase().includes(q))
             .slice(0, 30)
             .map(p => `<button type="button" data-producto="${p.id}"><b>${esc(p.name)}</b><small>${esc(p.code)} · stock ${p.stock}</small></button>`)
             .join("") || '<p class="pos-vacio">Sin coincidencias.</p>';
@@ -732,7 +836,7 @@ el("nuevocrear").onclick = () => {
     const codigo = estado.nuevo.codigo;
     mostrar("posnuevo", false);
     open();
-    el("code").value = codigo;
+    el("barcode").value = codigo;
     el("name").focus();
 };
 

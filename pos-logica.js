@@ -11,7 +11,10 @@ export function resolverCodigo(codigo, productos, empaques = []) {
         return null;
     }
 
-    const producto = productos.find(p => p.active && normalizarCodigo(p.code) === c);
+    // Primero el código de barras; el interno también se acepta (productos antiguos)
+    const producto =
+        productos.find(p => p.active && p.barcode && normalizarCodigo(p.barcode) === c) ||
+        productos.find(p => p.active && normalizarCodigo(p.code) === c);
 
     if (producto) {
         return { tipo: "producto", producto, unidades: 1 };
@@ -28,11 +31,35 @@ export function resolverCodigo(codigo, productos, empaques = []) {
 }
 
 // Evita sumar dos veces el mismo código mientras sigue frente a la cámara.
-// Para sumar otra unidad del mismo producto basta con retirarlo y volver a apuntar.
-export function esRepetido(codigo, ultimo, ahora, espera = 1500) {
+// `ultimo.visto` es la última vez que la cámara lo vio (aunque no se sumara):
+// mientras el producto no salga del cuadro, no se vuelve a sumar aunque pase el tiempo.
+// Para sumar otra unidad basta con retirarlo un momento y volver a apuntar.
+export function esRepetido(codigo, ultimo, ahora, hueco = 800) {
     return Boolean(ultimo) &&
         ultimo.codigo === normalizarCodigo(codigo) &&
-        ahora - ultimo.momento < espera;
+        ahora - (ultimo.visto ?? ultimo.momento) < hueco;
+}
+
+// Sin tildes ni mayúsculas, para buscar "azucar" y encontrar "Azúcar"
+export const sinTildes = texto =>
+    String(texto ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+// Productos para elegir de la lista sin escanear: busca por nombre o código
+// (cada palabra por separado) y pone primero lo que más se vende.
+export function buscarEnLista(productos, texto, ventas = []) {
+    const palabras = sinTildes(texto).split(/\s+/).filter(Boolean);
+    const vendidos = new Map(masVendidos(ventas, productos, Infinity).map((p, i) => [p.id, i]));
+
+    return productos
+        .filter(p => p.active)
+        .filter(p => {
+            const donde = sinTildes(p.name + " " + p.code + " " + (p.barcode || ""));
+            return palabras.every(w => donde.includes(w));
+        })
+        .sort((a, b) =>
+            (vendidos.get(a.id) ?? Infinity) - (vendidos.get(b.id) ?? Infinity) ||
+            a.name.localeCompare(b.name, "es")
+        );
 }
 
 // Suma unidades a una lista [{ pid, qty }]. El último tocado queda primero.
