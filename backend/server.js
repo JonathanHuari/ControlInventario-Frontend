@@ -3,6 +3,7 @@ require("dotenv").config();
 const http = require("node:http");
 const { createClient } = require("@libsql/client");
 const { subir } = require("./migrate");
+const { manejarReponer, prepararReposicion, aplicarReposicion } = require("./reponer");
 
 const PORT = process.env.PORT || 3000;
 
@@ -128,8 +129,13 @@ const server = http.createServer(async (req, res) => {
             return responder(res, 200, {
                 mensaje: "API Control de Inventario funcionando",
                 base_datos: "Turso",
-                version: "1.2.0"
+                version: "1.3.0"
             });
+        }
+
+        // Fase 3: proveedores y órdenes de compra (reponer.js)
+        if (await manejarReponer(req, res, ruta, url, { db, responder, leerBody, ErrorHttp, fechaIso })) {
+            return;
         }
 
         // -----------------------------------------------------------
@@ -181,6 +187,9 @@ const server = http.createServer(async (req, res) => {
                 });
             }
 
+            // Fase 3: proveedor, máximo y múltiplo (opcionales)
+            const reposicion = await prepararReposicion(db, datos, stockMinimo, ErrorHttp);
+
             // D1/D2: código repetido (sin importar mayúsculas) responde 409
             const repetido = await db.execute({
                 sql: "SELECT id FROM productos WHERE UPPER(codigo) = ?",
@@ -212,6 +221,8 @@ const server = http.createServer(async (req, res) => {
                         costo
                     ]
                 });
+
+                await aplicarReposicion(db, Number(resultado.lastInsertRowid), reposicion);
 
                 return responder(res, 201, {
                     mensaje: "Producto registrado",
@@ -253,6 +264,8 @@ const server = http.createServer(async (req, res) => {
                     error: "Stock mínimo inválido"
                 });
             }
+
+            const reposicion = await prepararReposicion(db, datos, stockMinimo, ErrorHttp);
 
             const repetido = await db.execute({
                 sql: "SELECT id FROM productos WHERE UPPER(codigo) = ? AND id <> ?",
@@ -307,6 +320,8 @@ const server = http.createServer(async (req, res) => {
                     error: "Producto no encontrado"
                 });
             }
+
+            await aplicarReposicion(db, id, reposicion);
 
             return responder(res, 200, {
                 mensaje: "Producto actualizado"

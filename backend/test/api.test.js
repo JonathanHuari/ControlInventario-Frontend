@@ -349,9 +349,12 @@ test("D3: no se aceptan movimientos ni ventas de productos desactivados", async 
 });
 
 test("migraciones reversibles: down y up dejan la base igual", () => {
-    node("migrate.js", "down");
-    node("migrate.js", "down");
-    node("migrate.js", "down");
+    // Revierte todas, una por una (hay una por archivo en migrations/)
+    const total = fs.readdirSync(path.join(backend, "migrations")).filter(a => a.endsWith(".js")).length;
+
+    for (let i = 0; i < total; i++) {
+        node("migrate.js", "down");
+    }
 
     const estado = node("migrate.js", "estado").toString();
     assert.ok(!estado.includes("[x]"));
