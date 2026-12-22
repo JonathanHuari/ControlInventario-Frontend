@@ -7,6 +7,7 @@ import {
     resolverCodigo, esRepetido, sumar, cambiar, totalDe, unidadesDe,
     montosSugeridos, vuelto, masVendidos, ventasDeHoy, porAcabarse, normalizarCodigo
 } from "./pos-logica.js";
+import { htmlClientesCobro, htmlTopeCobro, topeCobro, clientePorId, recargarClientes, abrirFiado } from "./fiado.js";
 
 const el = id => document.getElementById(id);
 
@@ -15,7 +16,8 @@ const ICONO = {
     mas: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>'
 };
 
-const MEDIOS = [["EFECTIVO", "Efectivo"], ["YAPE", "Yape"], ["PLIN", "Plin"]];
+// Fase 4 (E08): Fiado aparece solo si se eligió a quién
+const MEDIOS = [["EFECTIVO", "Efectivo"], ["YAPE", "Yape"], ["PLIN", "Plin"], ["FIADO", "Fiado"]];
 const UNIDADES_CAJA = [6, 12, 24, 30, 48];
 
 const estado = {
@@ -28,6 +30,7 @@ const estado = {
     datosListos: false,
     medio: "EFECTIVO",
     recibido: null,
+    cliente: null,    // Fase 4: cliente de esta venta (opcional)
     guardando: false,
     nuevo: null,
     pedido: null      // Fase 3: orden de compra que se está recibiendo
@@ -479,13 +482,38 @@ function pintarCobro() {
     el("cobrounidades").textContent = `Total · ${unidades} ${unidades === 1 ? "producto" : "productos"}`;
     el("cobrototal").textContent = money(total);
 
-    el("cobromedios").innerHTML = MEDIOS.map(([clave, nombre]) =>
-        `<button type="button" class="pos-opcion${estado.medio === clave ? " on" : ""}" data-medio="${clave}" aria-pressed="${estado.medio === clave}">${nombre}</button>`
-    ).join("");
+    // Fase 4: a quién se le vende; sin cliente no se puede fiar
+    if (!clientePorId(estado.cliente)) {
+        estado.cliente = null;
+    }
+
+    if (estado.medio === "FIADO" && !estado.cliente) {
+        estado.medio = "EFECTIVO";
+    }
+
+    el("cobrocliente").innerHTML = htmlClientesCobro(estado.cliente);
+
+    el("cobromedios").innerHTML = MEDIOS.map(([clave, nombre]) => {
+        const fiado = clave === "FIADO";
+        const bloqueado = fiado && !estado.cliente;
+        return `<button type="button" class="pos-opcion${fiado ? " fiado" : ""}${estado.medio === clave ? " on" : ""}" data-medio="${clave}" aria-pressed="${estado.medio === clave}"${bloqueado ? ` disabled title="Para fiar, primero toca a quién"` : ""}>${nombre}</button>`;
+    }).join("");
 
     const efectivo = estado.medio === "EFECTIVO";
+    const fiado = estado.medio === "FIADO";
     mostrar("cobroefectivo", efectivo);
-    mostrar("cobroqr", !efectivo);
+    mostrar("cobroqr", !efectivo && !fiado);
+    mostrar("cobrofiado", fiado);
+
+    const tope = fiado ? topeCobro(estado.cliente, total) : null;
+    el("cobrar").textContent = tope
+        ? `${tope.pasa ? "Anotar igual a" : "Anotar a la cuenta de"} ${tope.cliente.nombre.split(" ")[0]}`
+        : "Confirmar venta";
+
+    if (fiado) {
+        el("cobrofiado").innerHTML = htmlTopeCobro(estado.cliente, total);
+        return;
+    }
 
     if (efectivo) {
         el("cobrobilletes").innerHTML = montosSugeridos(total).map((m, i) =>
@@ -520,6 +548,36 @@ el("cobromedios").onclick = e => {
         pintarCobro();
     }
 };
+
+// Fase 4: elegir cliente, ninguno o uno nuevo
+el("cobrocliente").onclick = e => {
+    const t = e.target.closest("button");
+
+    if (!t) {
+        return;
+    }
+
+    if (t.dataset.cliente) {
+        estado.cliente = Number(t.dataset.cliente);
+        pintarCobro();
+    } else if (t.dataset.clienteNinguno !== undefined) {
+        estado.cliente = null;
+        pintarCobro();
+    } else if (t.dataset.clienteNuevo !== undefined) {
+        abrirFiado("cliente", { desdeCobro: true });
+    }
+};
+
+document.addEventListener("ci:cliente-elegido", e => {
+    estado.cliente = e.detail.id;
+    pintarCobro();
+});
+
+document.addEventListener("ci:clientes", () => {
+    if (!el("poscobro").classList.contains("hidden")) {
+        pintarCobro();
+    }
+});
 
 el("cobrobilletes").onclick = e => {
     const monto = e.target.closest("[data-recibido]")?.dataset.recibido;
@@ -584,25 +642,40 @@ el("cobrar").onclick = async () => {
             body: JSON.stringify({
                 items: estado.carrito.map(x => ({ producto_id: x.pid, cantidad: x.qty })),
                 medio_pago: estado.medio,
-                recibido: estado.medio === "EFECTIVO" ? estado.recibido : undefined
+                recibido: estado.medio === "EFECTIVO" ? estado.recibido : undefined,
+                cliente_id: estado.cliente ?? undefined,
+                // Si la pantalla mostró que pasa el tope y aun así se anota, va a propósito
+                pasar_tope: estado.medio === "FIADO" ? Boolean(topeCobro(estado.cliente, totalDe(estado.carrito, products))?.pasa) : undefined
             })
         });
 
         estado.carrito = [];
+        estado.cliente = null;
         mostrar("poscobro", false);
 
         el("listototal").textContent = money(venta.total);
-        el("listovuelto").textContent = venta.vuelto > 0
+        el("listovuelto").textContent = venta.medio_pago === "FIADO" && venta.cliente
+            ? `Anotado a la cuenta de ${venta.cliente.nombre}. Ahora debe ${money(venta.cliente.saldo)}.`
+            : venta.vuelto > 0
             ? `Da ${money(venta.vuelto)} de vuelto.`
             : venta.medio_pago && venta.medio_pago !== "EFECTIVO"
                 ? `Pagado con ${venta.medio_pago === "YAPE" ? "Yape" : "Plin"}.`
                 : "Pago exacto.";
         mostrar("poslisto");
 
+        if (venta.cliente) {
+            recargarClientes();
+        }
+
         await cargarDatos();
     } catch (error) {
         avisar(false);
         toast(error.message);
+
+        // Si cambió el saldo de su cliente (por ejemplo, pasa el tope), se muestra al día
+        if (estado.cliente) {
+            recargarClientes();
+        }
     } finally {
         estado.guardando = false;
         el("cobrar").disabled = false;
