@@ -153,6 +153,34 @@ test("HU28: añadir a la orden de compra en borrador, una por proveedor", async 
     assert.equal(cero.status, 400);
 });
 
+test("varios a la vez en una sola transacción, y cada respuesta trae las órdenes abiertas", async () => {
+    const extra = await crearProducto("E-1", "Fideos 500 g", 2, 10, { proveedor_id: norte });
+    const r = await llamar("/pedidos/agregar", {
+        metodo: "POST",
+        cuerpo: { items: [{ producto_id: extra, cantidad: 20 }, { producto_id: leche, cantidad: 48 }] }
+    });
+    assert.equal(r.status, 201, "la leche ya estaba, pero los fideos son nuevos");
+    assert.equal(r.datos.agregados.length, 2);
+    const norteOrden = r.datos.pedidos.find(p => p.proveedor_id === norte);
+    assert.deepEqual(norteOrden.items.map(i => [i.nombre, i.cantidad]).sort(), [["Fideos 500 g", 20], ["Leche evaporada", 48]]);
+
+    // Si uno no puede entrar, no se guarda ninguno
+    const sinProv = await crearProducto("E-2", "Sin proveedor", 0, 5);
+    const malo = await llamar("/pedidos/agregar", {
+        metodo: "POST",
+        cuerpo: { items: [{ producto_id: extra, cantidad: 40 }, { producto_id: sinProv, cantidad: 5 }] }
+    });
+    assert.equal(malo.status, 409);
+    assert.equal(malo.datos.producto_id, sinProv);
+    const sigue = (await llamar("/pedidos?estado=BORRADOR")).datos.find(p => p.proveedor_id === norte);
+    assert.equal(sigue.items.find(i => i.nombre === "Fideos 500 g").cantidad, 20);
+
+    // Dejar la orden del norte como estaba para las pruebas siguientes
+    await llamar("/pedidos/cantidad", { metodo: "POST", cuerpo: { pedido_id: sigue.id, producto_id: extra, cantidad: 0 } });
+    const leche24 = await llamar("/pedidos/cantidad", { metodo: "POST", cuerpo: { pedido_id: sigue.id, producto_id: leche, cantidad: 24 } });
+    assert.ok(Array.isArray(leche24.datos.pedidos));
+});
+
 test("cambiar cantidades y quitar; un borrador vacío desaparece", async () => {
     const norteId = (await llamar("/pedidos?estado=BORRADOR")).datos.find(p => p.proveedor_id === norte).id;
     const r = await llamar("/pedidos/cantidad", { metodo: "POST", cuerpo: { pedido_id: norteId, producto_id: leche, cantidad: 0 } });

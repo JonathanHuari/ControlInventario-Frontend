@@ -49,10 +49,14 @@ html.rp-abierta, html.rp-abierta body { overflow: hidden }
 .rp-cant { flex-shrink: 0; font-size: 13px }
 
 .rp-paso { display: flex; align-items: center; gap: 4px; flex-shrink: 0 }
-.rp-paso strong { width: 72px; text-align: center; font-size: 12px; line-height: 1.3 }
+.rp-paso .rp-valor { width: 84px; height: auto; min-height: 44px; border-radius: 12px; border: 1px dashed #b9bcc6; background: #fff; font-size: 12px; font-weight: 700; line-height: 1.3; padding: 4px 6px; color: #0e0f13 }
+.rp-paso .rp-valor[aria-expanded="true"] { border: 2px solid #0e0f13 }
 .rp-paso button { width: 36px; height: 36px; border-radius: 18px; border: 1px solid #d6d8de; background: #fff; display: flex; align-items: center; justify-content: center; color: #0e0f13 }
 .rp-paso button.lima { background: #c6f432; border-color: #c6f432 }
-.rp-paso button.quitar { border: 0; background: transparent; color: #8a3b00 }
+.rp-rapidas { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 0 10px }
+.rp-rapidas button { min-height: 40px; padding: 0 12px; border-radius: 20px; border: 1px solid #d6d8de; background: #fff; font-weight: 600; color: #0e0f13 }
+.rp-rapidas button.on { background: #0e0f13; color: #c6f432; border-color: #0e0f13 }
+.rp-rapidas button.quitar { border-color: transparent; color: #8a3b00; text-decoration: underline }
 
 .rp-vista summary { cursor: pointer; color: #3d404a; font-weight: 600; min-height: 32px; display: flex; align-items: center }
 .rp-vista p { margin: 6px 0 0; background: #d9fdd3; border-radius: 14px 4px 14px 14px; padding: 10px 12px; white-space: pre-line; line-height: 1.5; color: #0e0f13; font-size: 13px }

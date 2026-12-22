@@ -2,7 +2,7 @@
 // - proveedores: nombre, WhatsApp en formato internacional (solo dígitos) y días de entrega ("M,V").
 // - productos.proveedor_id: su proveedor principal (HU26).
 // - productos.stock_maximo y multiplo_pedido: para sugerir cuánto pedir (HU27).
-//   Si quedan vacíos, la app usa 3 veces el mínimo y las unidades de la caja.
+//   Si quedan vacíos, la app usa el doble del mínimo y las unidades de la caja.
 // - pedidos y pedido_detalle: la orden de compra; nace en BORRADOR, pasa a ENVIADO
 //   y al recibirla a RECIBIDO, guardando lo que llegó de cada producto (HU28 a HU30).
 // - movimientos.pedido_id: las ENTRADAS que generó la recepción del pedido.

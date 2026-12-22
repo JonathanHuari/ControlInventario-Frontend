@@ -1,7 +1,8 @@
 // Fase 3 · Reponer: cuánto pedir y cómo armar el pedido por WhatsApp.
 // Lógica sin pantalla ni red, para probarla con `node --test` y usarla en reponer.js.
 
-// Máximo para reponer: el que se configuró o, si no hay, tres veces el mínimo.
+// Máximo para reponer: el que se configuró o, si no hay, el doble del mínimo.
+// (Con el triple la orden salía demasiado llena; el doble deja margen sin exagerar.)
 export function maximoDe(producto) {
     const max = Number(producto.max);
 
@@ -9,7 +10,7 @@ export function maximoDe(producto) {
         return max;
     }
 
-    return Math.max(Number(producto.min || 0) * 3, 1);
+    return Math.max(Number(producto.min || 0) * 2, 1);
 }
 
 // De cuánto en cuánto se pide: el múltiplo configurado o, si no hay,
@@ -44,6 +45,17 @@ export function pasoCantidad(cantidad, multiplo, delta) {
     const base = Math.ceil(Math.max(Number(cantidad) || 0, 0) / m) * m;
 
     return Math.max(base + delta * m, m);
+}
+
+// Cantidades para elegir con un toque en la orden de compra:
+// con caja, de 1 a 6 cajas; sin caja, cantidades redondas. Siempre incluye la sugerida.
+export function cantidadesRapidas(multiplo, sugerida) {
+    const m = Math.max(Number(multiplo) || 1, 1);
+    const base = m > 1 ? [1, 2, 3, 4, 5, 6].map(k => k * m) : [1, 2, 3, 5, 6, 10, 12, 20, 24, 50];
+
+    return [...new Set([...base, Number(sugerida) || m])]
+        .filter(n => n > 0)
+        .sort((a, b) => a - b);
 }
 
 // "2 cajas (24 und)" cuando cuadra con la caja; si no, "24 und".
