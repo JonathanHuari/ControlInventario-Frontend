@@ -9,7 +9,7 @@ const {
     crearToken,
     leerToken
 } = require("./auth");
-const { pendientes } = require("./migrate");
+const { subir } = require("./migrate");
 
 const PORT = process.env.PORT || 3000;
 
@@ -953,15 +953,10 @@ async function iniciar() {
     // Sin AUTH_SECRET no se pueden firmar sesiones: mejor no arrancar
     obtenerSecreto();
 
-    const faltan = await pendientes(db);
-
-    if (faltan.length > 0) {
-        console.warn(
-            "Hay migraciones pendientes: " +
-            faltan.map(m => m.nombre).join(", ") +
-            ". Ejecuta: npm run migrate"
-        );
-    }
+    // Aplica las migraciones pendientes antes de aceptar solicitudes,
+    // así cada despliegue en Render deja la base al día por sí solo.
+    // Si una falla, el servidor no arranca y el despliegue queda marcado como fallido.
+    await subir(db);
 
     server.listen(PORT, "0.0.0.0", () => {
         console.log("==================================");
