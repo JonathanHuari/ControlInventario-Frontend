@@ -11,15 +11,19 @@ let suppliers = [];   // Fase 3: proveedores
 let orders = [];      // Fase 3: órdenes de compra en borrador o enviadas
 let cart = [];
 
-// Sesión: { token, usuario: { id, nombre, rol, bodega, bodega_id } }
+// Sesión de la persona que atiende: { token, usuario: { id, nombre, rol, bodega, bodega_id } }
+// Equipo: este celular abierto para la bodega por el dueño (90 días): { token, bodega }.
+// Con el equipo abierto, cada persona entra tocando su nombre y su PIN.
 // Cada bodega entra con su cuenta y la API le devuelve solo sus datos.
 const SESION = "ci_sesion";
-let sesion = leerSesion();
+const EQUIPO = "ci_equipo";
+let sesion = leerGuardado(SESION);
+let equipo = leerGuardado(EQUIPO);
 
-function leerSesion() {
+function leerGuardado(clave) {
     try {
-        const s = JSON.parse(localStorage.getItem(SESION) || "null");
-        return s && s.token && s.usuario ? s : null;
+        const s = JSON.parse(localStorage.getItem(clave) || "null");
+        return s && s.token ? s : null;
     } catch {
         return null;
     }
@@ -81,8 +85,11 @@ async function api(ruta, opciones = {}) {
 
     let respuesta;
     const publica = ruta.startsWith("/auth/entrar") || ruta.startsWith("/auth/registro");
+    // Elegir quién atiende y entrar con PIN usan la sesión del equipo (este celular)
+    const deEquipo = ruta.startsWith("/auth/personas") || ruta.startsWith("/auth/pin");
+    const llave = deEquipo ? equipo?.token : publica ? null : sesion?.token;
 
-    if (!sesion && !publica) {
+    if (!llave && !publica) {
         clearTimeout(aviso);
         throw new Error("Inicia sesión para continuar");
     }
@@ -92,7 +99,7 @@ async function api(ruta, opciones = {}) {
             ...opciones,
             headers: {
                 "Content-Type": "application/json",
-                ...(sesion && !publica ? { Authorization: "Bearer " + sesion.token } : {}),
+                ...(llave ? { Authorization: "Bearer " + llave } : {}),
                 ...(opciones.headers || {})
             }
         });
@@ -114,8 +121,14 @@ async function api(ruta, opciones = {}) {
         }
     }
 
-    // La sesión venció o el dueño desactivó a esta persona: se vuelve a la entrada
-    if (respuesta.status === 401 && !publica) {
+    // El celular ya no está abierto para la bodega: el dueño entra con su contraseña
+    if (respuesta.status === 401 && deEquipo && !datos.pin_incorrecto) {
+        cerrarCelular(datos.error);
+        throw new Error(datos.error || "Inicia sesión para continuar");
+    }
+
+    // La sesión venció o el dueño desactivó a esta persona: se vuelve a elegir quién atiende
+    if (respuesta.status === 401 && !publica && !deEquipo) {
         cerrarSesion(datos.error || "Tu sesión terminó. Entra de nuevo.");
         throw new Error(datos.error || "Inicia sesión para continuar");
     }
@@ -153,6 +166,7 @@ function aplicarSesion() {
     }
 
     $("uinicial").textContent = iniciales(u.nombre);
+    $("posquien").textContent = iniciales(u.nombre);
     $("unombre").textContent = u.nombre;
     $("ubodega").textContent = (u.rol === "dueno" ? "Dueño · " : "Cajero · ") + u.bodega;
     $("brandbodega").textContent = u.bodega;
@@ -164,9 +178,122 @@ function aplicarSesion() {
 }
 
 function mostrarEntrada(mensaje = "") {
+    $("quien").classList.add("hidden");
     $("entrada").classList.remove("hidden");
     enError(mensaje);
 }
+
+// ---------------------------------------------------------------
+// ¿Quién atiende? Nombre y PIN en el celular de la bodega
+// ---------------------------------------------------------------
+
+const quien = { persona: null, pin: "", ocupado: false };
+
+async function mostrarQuien(mensaje = "") {
+    $("entrada").classList.add("hidden");
+    $("quien").classList.remove("hidden");
+    $("quienbodega").textContent = equipo?.bodega || "";
+    $("quienlista").innerHTML = '<p class="en-sub">Cargando…</p>';
+    elegirPersona(null);
+    enError(mensaje);
+
+    try {
+        const r = await api("/auth/personas");
+        equipo.bodega = r.bodega;
+        localStorage.setItem(EQUIPO, JSON.stringify(equipo));
+        $("quienbodega").textContent = r.bodega;
+
+        $("quienlista").innerHTML = r.personas.map(p => `
+            <button type="button" class="qa-persona" data-persona="${p.id}" data-nombre="${esc(p.nombre)}">
+                <b>${esc(iniciales(p.nombre))}</b>
+                <span>${esc(p.nombre)}<small>${p.rol === "dueno" ? "Dueño" : "Cajero"}</small></span>
+            </button>
+        `).join("") || `<p class="en-sub">Nadie tiene PIN todavía. Entra con tu contraseña y, en Tu equipo, ponte un PIN a ti y a quienes atienden.</p>`;
+    } catch (error) {
+        if (equipo) {
+            $("quienlista").innerHTML = `<p class="en-error">${esc(error.message)}</p>`;
+        }
+    }
+}
+
+function elegirPersona(persona) {
+    quien.persona = persona;
+    quien.pin = "";
+    $("quienlista").classList.toggle("hidden", !!persona);
+    $("quienpin").classList.toggle("hidden", !persona);
+    $("quientitulo").textContent = persona ? `Hola, ${persona.nombre.split(" ")[0]}` : "¿Quién atiende?";
+    pintarPin();
+}
+
+function pintarPin() {
+    document.querySelectorAll("#quienpuntos i").forEach((i, n) =>
+        i.classList.toggle("lleno", n < quien.pin.length)
+    );
+}
+
+async function teclaPin(tecla) {
+    if (quien.ocupado || !quien.persona) {
+        return;
+    }
+
+    if (tecla === "borrar") {
+        quien.pin = quien.pin.slice(0, -1);
+    } else if (quien.pin.length < 4) {
+        quien.pin += tecla;
+    }
+
+    enError("");
+    pintarPin();
+
+    if (quien.pin.length < 4) {
+        return;
+    }
+
+    quien.ocupado = true;
+
+    try {
+        const r = await api("/auth/pin", {
+            method: "POST",
+            body: JSON.stringify({ usuario_id: quien.persona.id, pin: quien.pin })
+        });
+        $("quien").classList.add("hidden");
+        guardarSesion(r);
+    } catch (error) {
+        enError(error.message);
+        quien.pin = "";
+        pintarPin();
+        $("quienpuntos").classList.remove("sacude");
+        void $("quienpuntos").offsetWidth;
+        $("quienpuntos").classList.add("sacude");
+    } finally {
+        quien.ocupado = false;
+    }
+}
+
+$("quienlista").addEventListener("click", e => {
+    const b = e.target.closest("[data-persona]");
+
+    if (b) {
+        elegirPersona({ id: Number(b.dataset.persona), nombre: b.dataset.nombre });
+    }
+});
+
+document.querySelectorAll("[data-tecla]").forEach(b => b.onclick = () => teclaPin(b.dataset.tecla));
+$("quienvolver").onclick = () => elegirPersona(null);
+$("quiencontrasena").onclick = () => mostrarEntrada();
+
+// Teclado físico en la computadora
+document.addEventListener("keydown", e => {
+    if ($("quien").classList.contains("hidden") || !quien.persona) {
+        return;
+    }
+
+    if (/^\d$/.test(e.key)) {
+        teclaPin(e.key);
+    } else if (e.key === "Backspace") {
+        teclaPin("borrar");
+    }
+});
 
 function enError(mensaje) {
     document.querySelectorAll(".en-error").forEach(p => {
@@ -182,6 +309,12 @@ function guardarSesion(nueva) {
 
     sesion = { token: nueva.token, usuario: nueva.usuario };
     localStorage.setItem(SESION, JSON.stringify(sesion));
+
+    // El dueño que entra con su contraseña deja este celular abierto para su bodega
+    if (nueva.equipo) {
+        equipo = { token: nueva.equipo, bodega: nueva.usuario.bodega };
+        localStorage.setItem(EQUIPO, JSON.stringify(equipo));
+    }
 
     // La copia local y las pantallas abiertas tienen datos de quien estaba antes
     // (por ejemplo, costos del dueño): se empieza de cero
@@ -201,7 +334,8 @@ function guardarSesion(nueva) {
     document.dispatchEvent(new Event("ci:sesion"));
 }
 
-// Al salir se recarga la app: así ninguna pantalla guarda datos de quien salió
+// Al salir se recarga la app: así ninguna pantalla guarda datos de quien salió.
+// Si el celular está abierto para la bodega, vuelve a "¿Quién atiende?".
 function cerrarSesion(mensaje = "") {
     sesion = null;
     localStorage.removeItem(SESION);
@@ -212,6 +346,13 @@ function cerrarSesion(mensaje = "") {
     }
 
     location.reload();
+}
+
+// Cierra el celular para la bodega: después hay que entrar con contraseña
+function cerrarCelular(mensaje = "") {
+    equipo = null;
+    localStorage.removeItem(EQUIPO);
+    cerrarSesion(mensaje);
 }
 
 async function enviarEntrada(ruta, cuerpo, boton) {
@@ -258,9 +399,12 @@ $("encrear").onsubmit = e => {
     }, e.submitter || $("encrear").querySelector("button"));
 };
 
+// Cambiar de persona: vuelve a "¿Quién atiende?" (o a la entrada si el celular no está abierto)
+document.querySelectorAll("[data-cambiar]").forEach(b => b.onclick = () => cerrarSesion());
+
 document.querySelectorAll("[data-salir]").forEach(b => b.onclick = () => {
-    if (confirm("¿Cerrar sesión en este equipo?")) {
-        cerrarSesion();
+    if (confirm("¿Cerrar la bodega en este celular? Después habrá que entrar con la contraseña del dueño.")) {
+        cerrarCelular();
     }
 });
 
@@ -973,6 +1117,12 @@ if (sesion) {
         aplicarSesion();
     }).catch(() => {});
 } else {
-    mostrarEntrada(sessionStorage.getItem("ci_aviso_entrada") || "");
+    const aviso = sessionStorage.getItem("ci_aviso_entrada") || "";
     sessionStorage.removeItem("ci_aviso_entrada");
+
+    if (equipo) {
+        mostrarQuien(aviso);
+    } else {
+        mostrarEntrada(aviso);
+    }
 }

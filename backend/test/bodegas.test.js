@@ -339,3 +339,79 @@ test("el dueño ve costos y puede renombrar su bodega", async () => {
     assert.equal((await llamar("/bodega", { metodo: "POST", token: A.token, cuerpo: { nombre: "Bodega Don Jonathan" } })).status, 200);
     assert.equal((await llamar("/auth/yo", { token: A.token })).datos.bodega, "Bodega Don Jonathan");
 });
+
+test("PIN en el celular de la bodega: el dueño arma su equipo y cada uno entra con su PIN", async () => {
+    // Al entrar con contraseña, el dueño recibe también la sesión del equipo (este celular)
+    const dueno = await llamar("/auth/entrar", {
+        metodo: "POST", ip: "10.7.7.1", cuerpo: { celular: "999000111", password: "clave-segura-1" }
+    });
+    assert.equal(dueno.status, 200);
+    assert.ok(dueno.datos.equipo);
+    assert.equal(dueno.datos.usuario.tiene_pin, false);
+    const t = dueno.datos.token;
+    const equipo = dueno.datos.equipo;
+    const yo = dueno.datos.usuario.id;
+    const post = (ruta, cuerpo, token = t) => llamar(ruta, { metodo: "POST", token, cuerpo });
+
+    // PIN del dueño: 4 números y no de los fáciles
+    assert.equal((await post("/usuarios/actualizar", { id: yo, pin: "123" })).status, 400);
+    assert.equal((await post("/usuarios/actualizar", { id: yo, pin: "1234" })).status, 400);
+    assert.equal((await post("/usuarios/actualizar", { id: yo, pin: "2580" })).status, 200);
+
+    // Un cajero con su nombre y su PIN
+    assert.equal((await post("/usuarios", { nombre: "Marco", pin: "0000" })).status, 400);
+    const marco = await post("/usuarios", { nombre: "Marco", pin: "4826" });
+    assert.equal(marco.status, 201);
+
+    const lista = (await llamar("/usuarios", { token: t })).datos;
+    assert.ok(lista.find(u => u.nombre === "Marco" && u.rol === "cajero" && u.tiene_pin));
+    assert.ok(lista.every(u => !("pin_hash" in u) && !("password_hash" in u)));
+
+    // ¿Quién atiende? Solo con la sesión del equipo
+    assert.equal((await llamar("/auth/personas")).status, 401);
+    assert.equal((await llamar("/auth/personas", { token: t })).status, 401);
+    const personas = (await llamar("/auth/personas", { token: equipo })).datos;
+    assert.deepEqual(personas.personas.map(p => p.nombre).sort(), ["Dueño Bodega Jonathan", "Luchito", "Marco"]);
+    assert.equal(personas.bodega, "Bodega Don Jonathan");
+
+    const pin = (usuario_id, p, ip = "10.7.7.2") => llamar("/auth/pin", { metodo: "POST", token: equipo, ip, cuerpo: { usuario_id, pin: p } });
+
+    const mal = await pin(marco.datos.id, "1111");
+    assert.equal(mal.status, 401);
+    assert.equal(mal.datos.pin_incorrecto, true);
+    const entra = await pin(marco.datos.id, "4826");
+    assert.equal(entra.status, 200);
+    assert.equal(entra.datos.usuario.rol, "cajero");
+    assert.equal(entra.datos.equipo, undefined);
+
+    // Marco vende sin ver costos y no puede armar el equipo
+    const productos = (await llamar("/productos", { token: entra.datos.token })).datos;
+    assert.ok(productos.length > 0 && productos.every(p => !("costo" in p)));
+    assert.equal((await post("/usuarios", { nombre: "Otro", pin: "4827" }, entra.datos.token)).status, 403);
+    assert.equal((await llamar("/auth/personas", { token: entra.datos.token })).status, 401);
+
+    // El dueño vuelve con su PIN y ve todo
+    const vuelve = await pin(yo, "2580");
+    assert.equal(vuelve.datos.usuario.rol, "dueno");
+    assert.equal((await llamar("/panel?dias=1", { token: vuelve.datos.token })).status, 200);
+
+    // Con el equipo de otra bodega no se entra como alguien de esta
+    const otra = await llamar("/auth/entrar", { metodo: "POST", ip: "10.7.7.3", cuerpo: { celular: "988777666", password: "clave-segura-1" } });
+    const ajeno = await llamar("/auth/pin", { metodo: "POST", token: otra.datos.equipo, ip: "10.7.7.4", cuerpo: { usuario_id: marco.datos.id, pin: "4826" } });
+    assert.equal(ajeno.status, 401);
+    assert.equal((await post("/usuarios/actualizar", { id: marco.datos.id, nombre: "X" }, otra.datos.token)).status, 404);
+
+    // Cinco PIN equivocados bloquean a esa persona 15 minutos
+    for (let i = 0; i < 4; i++) {
+        assert.equal((await pin(yo, "9753", `10.7.8.${i}`)).status, 401);
+    }
+    assert.equal((await pin(yo, "9753", "10.7.8.9")).status, 401);
+    assert.equal((await pin(yo, "2580", "10.7.8.10")).status, 429);
+
+    // El dueño no puede desactivarse; si desactiva a Marco, Marco ya no aparece ni entra
+    assert.equal((await post("/usuarios/actualizar", { id: yo, activo: false })).status, 400);
+    assert.equal((await post("/usuarios/actualizar", { id: marco.datos.id, activo: false })).status, 200);
+    assert.ok(!(await llamar("/auth/personas", { token: equipo })).datos.personas.some(p => p.nombre === "Marco"));
+    assert.equal((await pin(marco.datos.id, "4826", "10.7.9.1")).status, 401);
+    assert.equal((await llamar("/productos", { token: entra.datos.token })).status, 401);
+});

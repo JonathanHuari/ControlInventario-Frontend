@@ -14,6 +14,7 @@ const ARCHIVOS = [
     "./estilo.css",
     "./cuenta.css",
     "./app.js",
+    "./equipo.js",
     "./pos.js",
     "./pos-logica.js",
     "./escaner.js",

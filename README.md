@@ -12,6 +12,23 @@ node db-init.js               # solo en una base nueva: crea productos y movimie
 npm start
 ```
 
+## Cuentas por bodega, dueño y cajero (HU14 y HU16)
+
+Cada bodega entra con su cuenta y la API le devuelve solo sus datos: todas las tablas llevan `bodega_id` y cada consulta se limita a la bodega de la sesión. Dos bodegas pueden tener el mismo código de barras y su propio correlativo `PROD001`.
+
+- **Crear mi bodega:** nombre de la bodega, tu nombre, celular y contraseña. Quien la crea es el dueño.
+- **Entrar:** el dueño entra con su celular y contraseña. Ese celular queda abierto para la bodega 90 días.
+- **¿Quién atiende?:** en ese celular, cada persona toca su nombre y pone su PIN de 4 números. **Cambiar** (en el menú o la inicial redonda del escáner) vuelve a esa pantalla. **Cerrar la bodega en este celular** obliga a entrar otra vez con contraseña.
+- **Tu equipo** (solo el dueño): agregar cajeros con nombre y PIN, cambiar PIN, quitar a alguien y ponerse su propio PIN.
+- **Dueño:** todo. **Cajero:** vende, fía, cobra fiado, recibe mercadería, registra entradas y salidas y ve stock y precios. No ve costos ni ganancias (la API no se los envía), no crea ni edita productos, no ajusta stock, no envía ni cancela pedidos, no edita proveedores ni topes de fiado y no ve Tu bodega ni el reporte.
+
+Las sesiones se firman con `AUTH_SECRET` (sin dependencias nuevas: `scrypt` y HMAC de `node:crypto`). La sesión de una persona dura 12 horas; 5 intentos fallidos de contraseña o PIN bloquean 15 minutos.
+
+Variables nuevas en Render:
+
+- `AUTH_SECRET`: obligatoria, al menos 32 caracteres al azar (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`). Sin ella el servidor no arranca ni migra.
+- `CELULAR_DUENO_BODEGA_1`: el celular del dueño de los datos que ya existían. La migración `009_bodegas` deja todo lo existente en la bodega 1; la primera persona que cree su bodega con ese celular la recibe como dueño (solo mientras la bodega 1 no tenga usuarios).
+
 ## Migraciones
 
 Están en `backend/migrations/` y cada una tiene `up` y `down`. El servidor aplica las pendientes cada vez que arranca, así que en Render basta con desplegar; también se pueden manejar a mano:
@@ -22,7 +39,9 @@ npm run migrate          # aplica las pendientes
 npm run migrate:down     # revierte la última
 ```
 
-Revertir `002_ventas` borra las ventas registradas.
+Revertir `002_ventas` borra las ventas registradas. Revertir `009_bodegas` borra las cuentas y solo funciona si ningún código interno, de barras o de caja se repite entre bodegas.
+
+Una migración puede marcarse con `sinClavesForaneas: true` y armar sus sentencias con una función (`up(db)`): corre con `db.migrate` de `@libsql/client`, en una transacción con las claves foráneas apagadas. `009_bodegas` lo usa para rehacer `productos` y `empaques` copiando su propia definición sin el `UNIQUE` global de `codigo`; si no reconoce la definición, falla sin tocar nada.
 
 ## Pruebas
 

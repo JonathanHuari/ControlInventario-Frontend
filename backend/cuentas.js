@@ -1,12 +1,37 @@
 // Cuentas por bodega (HU14 CDI-17 y HU16 CDI-19).
 // Cada bodega tiene sus usuarios: dueño (todo) y cajero (vende, fía, cobra y recibe
 // mercadería; no ve costos ni ganancias ni cambia precios).
-// Rutas públicas: crear una bodega y entrar. El resto exige sesión (autenticar).
+//
+// Cómo se entra (elegido por Jonathan, 23 dic 2026: PIN en el celular de la bodega):
+// - El dueño entra con su celular y contraseña. Ese celular queda como "equipo" de la
+//   bodega por 90 días (sesión de tipo equipo, que solo sirve para elegir quién atiende).
+// - Después, cada persona toca su nombre y pone su PIN de 4 cifras; recibe su sesión
+//   de persona (12 horas). El dueño también puede tener PIN para volver rápido.
+// Rutas públicas: crear una bodega, entrar y el PIN (con la sesión del equipo).
+// El resto exige sesión de persona (autenticar).
 
 const { crearHash, verificarPassword, crearToken, leerToken } = require("./auth");
 const { normalizarWhatsapp } = require("./reponer");
 
 const ROLES = ["dueno", "cajero"];
+const HORAS_EQUIPO = 24 * 90;
+
+// PIN de 4 cifras, sin los más fáciles de adivinar
+const PIN_FACILES = ["0000", "1111", "2222", "3333", "4444", "5555", "6666", "7777", "8888", "9999", "1234", "4321", "0123"];
+
+function leerPin(valor, ErrorHttp) {
+    const pin = String(valor ?? "").trim();
+
+    if (!/^\d{4}$/.test(pin)) {
+        throw new ErrorHttp(400, "El PIN debe tener 4 números");
+    }
+
+    if (PIN_FACILES.includes(pin)) {
+        throw new ErrorHttp(400, "Ese PIN es muy fácil de adivinar; elige otro");
+    }
+
+    return pin;
+}
 
 // Celular de Perú o internacional, solo dígitos con código de país
 const normalizarCelular = normalizarWhatsapp;
@@ -113,7 +138,7 @@ async function autenticar(req, db, ErrorHttp) {
         throw new ErrorHttp(401, "Tu sesión ya no es válida");
     }
 
-    return { ...usuarioPublico(fila), bodega: fila.bodega };
+    return { ...usuarioPublico(fila), bodega: fila.bodega, tiene_pin: Boolean(fila.pin_hash) };
 }
 
 function exigirDueno(yo, mensaje, ErrorHttp) {
@@ -122,11 +147,34 @@ function exigirDueno(yo, mensaje, ErrorHttp) {
     }
 }
 
+// Al entrar el dueño con su contraseña, el celular queda como equipo de la bodega
 function sesion(usuario, bodega) {
     return {
         token: crearToken(usuario),
-        usuario: { ...usuarioPublico(usuario), bodega }
+        equipo: usuario.rol === "dueno" ? crearToken(usuario, { tipo: "equipo", horas: HORAS_EQUIPO }) : null,
+        usuario: { ...usuarioPublico(usuario), bodega, tiene_pin: Boolean(usuario.pin_hash) }
     };
+}
+
+// El equipo vale mientras el dueño que lo abrió siga activo en esa bodega
+async function autenticarEquipo(req, db, ErrorHttp) {
+    const datos = leerToken(tokenDe(req));
+
+    if (!datos || datos.t !== "equipo") {
+        throw new ErrorHttp(401, "Este celular ya no está abierto para la bodega. El dueño debe entrar con su contraseña.");
+    }
+
+    const fila = (await db.execute({
+        sql: `SELECT b.id, b.nombre FROM usuarios u JOIN bodegas b ON b.id = u.bodega_id
+              WHERE u.id = ? AND u.bodega_id = ? AND u.rol = 'dueno' AND u.activo = 1 AND b.activo = 1`,
+        args: [datos.id, datos.b]
+    })).rows[0];
+
+    if (!fila) {
+        throw new ErrorHttp(401, "Este celular ya no está abierto para la bodega. El dueño debe entrar con su contraseña.");
+    }
+
+    return { bodega_id: Number(fila.id), bodega: fila.nombre };
 }
 
 // ---------------------------------------------------------------
@@ -260,6 +308,53 @@ async function manejarCuentasPublicas(req, res, ruta, { db, responder, leerBody,
         return true;
     }
 
+    // ¿Quién atiende? Nombres de quienes pueden entrar con PIN en este celular.
+    if (req.method === "GET" && ruta === "/api/auth/personas") {
+        const equipo = await autenticarEquipo(req, db, ErrorHttp);
+        const filas = (await db.execute({
+            sql: `SELECT id, nombre, rol FROM usuarios
+                  WHERE bodega_id = ? AND activo = 1 AND pin_hash IS NOT NULL
+                  ORDER BY rol DESC, nombre`,
+            args: [equipo.bodega_id]
+        })).rows;
+
+        responder(res, 200, {
+            bodega: equipo.bodega,
+            personas: filas.map(f => ({ id: Number(f.id), nombre: f.nombre, rol: f.rol }))
+        });
+        return true;
+    }
+
+    // Entrar con PIN en el celular de la bodega. { usuario_id, pin }
+    if (req.method === "POST" && ruta === "/api/auth/pin") {
+        const equipo = await autenticarEquipo(req, db, ErrorHttp);
+        const datos = await leerBody(req);
+        const usuarioId = Number(datos.usuario_id);
+        const pin = String(datos.pin ?? "");
+        const llaves = ["ip:" + ipCliente(req), "pin:" + equipo.bodega_id + ":" + usuarioId];
+
+        revisarBloqueo(llaves, ErrorHttp);
+
+        const fila = Number.isInteger(usuarioId) && usuarioId > 0 ? (await db.execute({
+            sql: "SELECT * FROM usuarios WHERE id = ? AND bodega_id = ? AND activo = 1",
+            args: [usuarioId, equipo.bodega_id]
+        })).rows[0] : null;
+
+        if (!fila || !fila.pin_hash || !verificarPassword(pin, fila.pin_hash)) {
+            registrarFallo(llaves);
+            // pin_incorrecto: la app sabe que el celular sigue abierto y solo se equivocó de PIN
+            responder(res, 401, { error: "PIN incorrecto", pin_incorrecto: true });
+            return true;
+        }
+
+        limpiarFallos(llaves);
+        responder(res, 200, {
+            token: crearToken(fila),
+            usuario: { ...usuarioPublico(fila), bodega: equipo.bodega, tiene_pin: true }
+        });
+        return true;
+    }
+
     return false;
 }
 
@@ -295,6 +390,7 @@ async function manejarCuentas(req, res, ruta, { db, responder, leerBody, ErrorHt
         return true;
     }
 
+    // Tu equipo: quiénes atienden la bodega
     if (req.method === "GET" && ruta === "/api/usuarios") {
         exigirDueno(yo, null, ErrorHttp);
 
@@ -303,7 +399,93 @@ async function manejarCuentas(req, res, ruta, { db, responder, leerBody, ErrorHt
             args: [yo.bodega_id]
         })).rows;
 
-        responder(res, 200, filas.map(usuarioPublico));
+        responder(res, 200, filas.map(u => ({ ...usuarioPublico(u), tiene_pin: Boolean(u.pin_hash) })));
+        return true;
+    }
+
+    // Agregar un cajero con su nombre y su PIN. { nombre, pin }
+    if (req.method === "POST" && ruta === "/api/usuarios") {
+        exigirDueno(yo, null, ErrorHttp);
+        const datos = await leerBody(req);
+        const nombre = String(datos.nombre || "").trim().replace(/\s+/g, " ");
+
+        if (!nombre || nombre.length > 60) {
+            responder(res, 400, { error: "Escribe el nombre de quien atiende (hasta 60 letras)" });
+            return true;
+        }
+
+        const pin = leerPin(datos.pin, ErrorHttp);
+
+        const r = await db.execute({
+            sql: "INSERT INTO usuarios (bodega_id, nombre, pin_hash, rol) VALUES (?, ?, ?, 'cajero')",
+            args: [yo.bodega_id, nombre, crearHash(pin)]
+        });
+
+        responder(res, 201, { mensaje: `${nombre} ya puede atender con su PIN`, id: Number(r.lastInsertRowid) });
+        return true;
+    }
+
+    // Cambiar nombre, PIN o desactivar. { id, nombre?, pin?, activo? }
+    // El dueño se pone su propio PIN aquí también (id = el suyo).
+    if (req.method === "POST" && ruta === "/api/usuarios/actualizar") {
+        exigirDueno(yo, null, ErrorHttp);
+        const datos = await leerBody(req);
+        const id = Number(datos.id);
+
+        const u = Number.isInteger(id) && id > 0 ? (await db.execute({
+            sql: "SELECT * FROM usuarios WHERE id = ? AND bodega_id = ?",
+            args: [id, yo.bodega_id]
+        })).rows[0] : null;
+
+        if (!u) {
+            responder(res, 404, { error: "Esa persona no está en tu bodega" });
+            return true;
+        }
+
+        const cambios = [];
+        const args = [];
+
+        if (datos.nombre !== undefined) {
+            const nombre = String(datos.nombre || "").trim().replace(/\s+/g, " ");
+
+            if (!nombre || nombre.length > 60) {
+                responder(res, 400, { error: "El nombre debe tener hasta 60 letras" });
+                return true;
+            }
+
+            cambios.push("nombre = ?");
+            args.push(nombre);
+        }
+
+        if (datos.pin !== undefined) {
+            cambios.push("pin_hash = ?");
+            args.push(crearHash(leerPin(datos.pin, ErrorHttp)));
+        }
+
+        if (datos.activo !== undefined) {
+            const activo = datos.activo === false || datos.activo === 0 ? 0 : 1;
+
+            // La bodega no puede quedarse sin un dueño activo
+            if (!activo && u.rol === "dueno" && (id === yo.id || await duenosActivos(db, yo.bodega_id) <= 1)) {
+                responder(res, 400, { error: "No puedes desactivar al dueño de la bodega" });
+                return true;
+            }
+
+            cambios.push("activo = ?");
+            args.push(activo);
+        }
+
+        if (cambios.length === 0) {
+            responder(res, 400, { error: "No hay nada que cambiar" });
+            return true;
+        }
+
+        await db.execute({
+            sql: `UPDATE usuarios SET ${cambios.join(", ")} WHERE id = ? AND bodega_id = ?`,
+            args: [...args, id, yo.bodega_id]
+        });
+
+        responder(res, 200, { mensaje: "Listo" });
         return true;
     }
 
@@ -315,6 +497,8 @@ module.exports = {
     manejarCuentasPublicas,
     manejarCuentas,
     autenticar,
+    autenticarEquipo,
+    leerPin,
     exigirDueno,
     usuarioPublico,
     normalizarCelular,
