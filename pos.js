@@ -916,9 +916,13 @@ document.querySelectorAll("[data-pos]").forEach(b => b.onclick = abrir);
 el("poscerrar").onclick = cerrar;
 el("possincamarareintentar").onclick = encenderCamara;
 
-// En el celular la app abre directo en el escáner
+// En el celular la app abre directo en el escáner (después de entrar)
 if (matchMedia("(max-width: 700px)").matches) {
-    abrir();
+    if (window.ciSesion?.()) {
+        abrir();
+    } else {
+        document.addEventListener("ci:sesion", () => abrir(), { once: true });
+    }
 }
 
 // App instalable: el service worker guarda la app para que abra rápido

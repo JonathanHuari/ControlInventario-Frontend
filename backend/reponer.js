@@ -51,7 +51,7 @@ function enteroOpcional(valor, campo, minimo, ErrorHttp) {
 // Proveedor, máximo y múltiplo de un producto: valida solo los campos enviados
 // y devuelve los cambios, para aplicarlos después con aplicarReposicion().
 // Así, al crear un producto, nada se guarda si algún dato está mal.
-async function prepararReposicion(db, datos, minimo, ErrorHttp) {
+async function prepararReposicion(db, bodegaId, datos, minimo, ErrorHttp) {
     const proveedorId = enteroOpcional(datos.proveedor_id, "El proveedor", 1, ErrorHttp);
     const maximo = enteroOpcional(datos.stock_maximo, "El stock máximo", 1, ErrorHttp);
     const multiplo = enteroOpcional(datos.multiplo_pedido, "El múltiplo de pedido", 1, ErrorHttp);
@@ -66,8 +66,8 @@ async function prepararReposicion(db, datos, minimo, ErrorHttp) {
 
     if (proveedorId) {
         const prov = (await db.execute({
-            sql: "SELECT activo FROM proveedores WHERE id = ?",
-            args: [proveedorId]
+            sql: "SELECT activo FROM proveedores WHERE id = ? AND bodega_id = ?",
+            args: [proveedorId, bodegaId]
         })).rows[0];
 
         if (!prov) {
@@ -89,20 +89,20 @@ async function prepararReposicion(db, datos, minimo, ErrorHttp) {
     return { cambios, args };
 }
 
-async function aplicarReposicion(db, productoId, preparado) {
+async function aplicarReposicion(db, bodegaId, productoId, preparado) {
     if (!preparado) {
         return;
     }
 
     await db.execute({
-        sql: `UPDATE productos SET ${preparado.cambios.join(", ")} WHERE id = ?`,
-        args: [...preparado.args, productoId]
+        sql: `UPDATE productos SET ${preparado.cambios.join(", ")} WHERE id = ? AND bodega_id = ?`,
+        args: [...preparado.args, productoId, bodegaId]
     });
 }
 
-async function leerPedidos(db, fechaIso, filtro = {}) {
-    const condiciones = [];
-    const args = [];
+async function leerPedidos(db, bodegaId, fechaIso, filtro = {}) {
+    const condiciones = ["p.bodega_id = ?"];
+    const args = [bodegaId];
 
     if (filtro.id) {
         condiciones.push("p.id = ?");
@@ -125,7 +125,7 @@ async function leerPedidos(db, fechaIso, filtro = {}) {
         sql: `SELECT p.*, pr.nombre AS proveedor, pr.whatsapp, pr.dias_entrega
               FROM pedidos p
               JOIN proveedores pr ON pr.id = p.proveedor_id
-              ${condiciones.length ? "WHERE " + condiciones.join(" AND ") : ""}
+              WHERE ${condiciones.join(" AND ")}
               ORDER BY p.id DESC
               LIMIT ${limite}`,
         args
@@ -141,9 +141,9 @@ async function leerPedidos(db, fechaIso, filtro = {}) {
                      pr.nombre, pr.codigo, pr.stock, pr.stock_minimo
               FROM pedido_detalle d
               JOIN productos pr ON pr.id = d.producto_id
-              WHERE d.pedido_id IN (${ids.map(() => "?").join(", ")})
+              WHERE d.bodega_id = ? AND d.pedido_id IN (${ids.map(() => "?").join(", ")})
               ORDER BY d.id`,
-        args: ids
+        args: [bodegaId, ...ids]
     })).rows;
 
     return pedidos.map(p => ({
@@ -170,14 +170,14 @@ async function leerPedidos(db, fechaIso, filtro = {}) {
     }));
 }
 
-async function pedidoDe(db, id, ErrorHttp) {
+async function pedidoDe(db, bodegaId, id, ErrorHttp) {
     if (!idValido(id)) {
         throw new ErrorHttp(400, "ID de pedido inválido");
     }
 
     const p = (await db.execute({
-        sql: "SELECT id, estado, proveedor_id FROM pedidos WHERE id = ?",
-        args: [Number(id)]
+        sql: "SELECT id, estado, proveedor_id FROM pedidos WHERE id = ? AND bodega_id = ?",
+        args: [Number(id), bodegaId]
     })).rows[0];
 
     if (!p) {
@@ -188,21 +188,24 @@ async function pedidoDe(db, id, ErrorHttp) {
 }
 
 async function manejarReponer(req, res, ruta, url, ctx) {
-    const { db, responder, leerBody, ErrorHttp, fechaIso } = ctx;
-    const abiertos = () => leerPedidos(db, fechaIso, { estados: ESTADOS_ABIERTOS });
+    const { db, responder, leerBody, ErrorHttp, fechaIso, yo, exigirDueno } = ctx;
+    const B = yo.bodega_id;
+    const abiertos = () => leerPedidos(db, B, fechaIso, { estados: ESTADOS_ABIERTOS });
 
     // -----------------------------------------------------------
     // Proveedores (HU26)
     // -----------------------------------------------------------
 
     if (req.method === "GET" && ruta === "/api/proveedores") {
-        const filas = (await db.execute(`
-            SELECT pr.*,
-                   (SELECT COUNT(*) FROM productos p
-                     WHERE p.proveedor_id = pr.id AND p.activo = 1) AS productos
-            FROM proveedores pr
-            ORDER BY pr.activo DESC, pr.nombre
-        `)).rows;
+        const filas = (await db.execute({
+            sql: `SELECT pr.*,
+                         (SELECT COUNT(*) FROM productos p
+                           WHERE p.proveedor_id = pr.id AND p.activo = 1 AND p.bodega_id = pr.bodega_id) AS productos
+                  FROM proveedores pr
+                  WHERE pr.bodega_id = ?
+                  ORDER BY pr.activo DESC, pr.nombre`,
+            args: [B]
+        })).rows;
 
         responder(res, 200, filas.map(f => ({
             ...f,
@@ -215,6 +218,7 @@ async function manejarReponer(req, res, ruta, url, ctx) {
     }
 
     if (req.method === "POST" && (ruta === "/api/proveedores" || ruta === "/api/proveedores/actualizar")) {
+        exigirDueno(yo);
         const datos = await leerBody(req);
         const nombre = String(datos.nombre || "").trim();
         const whatsapp = normalizarWhatsapp(datos.whatsapp);
@@ -233,8 +237,8 @@ async function manejarReponer(req, res, ruta, url, ctx) {
 
         if (nuevo) {
             const r = await db.execute({
-                sql: "INSERT INTO proveedores (nombre, whatsapp, dias_entrega) VALUES (?, ?, ?)",
-                args: [nombre, whatsapp, dias]
+                sql: "INSERT INTO proveedores (bodega_id, nombre, whatsapp, dias_entrega) VALUES (?, ?, ?, ?)",
+                args: [B, nombre, whatsapp, dias]
             });
 
             responder(res, 201, { mensaje: "Proveedor registrado", id: Number(r.lastInsertRowid), whatsapp });
@@ -247,8 +251,8 @@ async function manejarReponer(req, res, ruta, url, ctx) {
         }
 
         const r = await db.execute({
-            sql: "UPDATE proveedores SET nombre = ?, whatsapp = ?, dias_entrega = ? WHERE id = ?",
-            args: [nombre, whatsapp, dias, Number(datos.id)]
+            sql: "UPDATE proveedores SET nombre = ?, whatsapp = ?, dias_entrega = ? WHERE id = ? AND bodega_id = ?",
+            args: [nombre, whatsapp, dias, Number(datos.id), B]
         });
 
         if (r.rowsAffected === 0) {
@@ -262,6 +266,7 @@ async function manejarReponer(req, res, ruta, url, ctx) {
 
     // No se borra: se desactiva, y sus productos quedan sin proveedor (HU26).
     if (req.method === "POST" && (ruta === "/api/proveedores/desactivar" || ruta === "/api/proveedores/activar")) {
+        exigirDueno(yo);
         const datos = await leerBody(req);
 
         if (!idValido(datos.id)) {
@@ -271,8 +276,8 @@ async function manejarReponer(req, res, ruta, url, ctx) {
 
         const activar = ruta.endsWith("/activar");
         const r = await db.execute({
-            sql: "UPDATE proveedores SET activo = ? WHERE id = ?",
-            args: [activar ? 1 : 0, Number(datos.id)]
+            sql: "UPDATE proveedores SET activo = ? WHERE id = ? AND bodega_id = ?",
+            args: [activar ? 1 : 0, Number(datos.id), B]
         });
 
         if (r.rowsAffected === 0) {
@@ -286,6 +291,7 @@ async function manejarReponer(req, res, ruta, url, ctx) {
 
     // Asignar (o quitar con null) el proveedor de un producto con un toque.
     if (req.method === "POST" && ruta === "/api/productos/reposicion") {
+        exigirDueno(yo);
         const datos = await leerBody(req);
 
         if (!idValido(datos.producto_id)) {
@@ -294,8 +300,8 @@ async function manejarReponer(req, res, ruta, url, ctx) {
         }
 
         const producto = (await db.execute({
-            sql: "SELECT stock_minimo FROM productos WHERE id = ?",
-            args: [Number(datos.producto_id)]
+            sql: "SELECT stock_minimo FROM productos WHERE id = ? AND bodega_id = ?",
+            args: [Number(datos.producto_id), B]
         })).rows[0];
 
         if (!producto) {
@@ -303,13 +309,13 @@ async function manejarReponer(req, res, ruta, url, ctx) {
             return true;
         }
 
-        const preparado = await prepararReposicion(db, {
+        const preparado = await prepararReposicion(db, B, {
             proveedor_id: datos.proveedor_id,
             stock_maximo: datos.stock_maximo,
             multiplo_pedido: datos.multiplo_pedido
         }, producto.stock_minimo, ErrorHttp);
 
-        await aplicarReposicion(db, Number(datos.producto_id), preparado);
+        await aplicarReposicion(db, B, Number(datos.producto_id), preparado);
 
         responder(res, 200, { mensaje: "Producto actualizado" });
         return true;
@@ -327,7 +333,7 @@ async function manejarReponer(req, res, ruta, url, ctx) {
         const proveedorId = Number(url.searchParams.get("proveedor_id")) || null;
         const limite = Number(url.searchParams.get("limite")) || 100;
 
-        responder(res, 200, await leerPedidos(db, fechaIso, { estados, proveedorId, limite }));
+        responder(res, 200, await leerPedidos(db, B, fechaIso, { estados, proveedorId, limite }));
         return true;
     }
 
@@ -366,8 +372,8 @@ async function manejarReponer(req, res, ruta, url, ctx) {
                 const cantidad = Number(item.cantidad);
 
                 const producto = (await tx.execute({
-                    sql: "SELECT nombre, activo, proveedor_id FROM productos WHERE id = ?",
-                    args: [productoId]
+                    sql: "SELECT nombre, activo, proveedor_id FROM productos WHERE id = ? AND bodega_id = ?",
+                    args: [productoId, B]
                 })).rows[0];
 
                 if (!producto) {
@@ -384,7 +390,7 @@ async function manejarReponer(req, res, ruta, url, ctx) {
 
                 const proveedorId = Number(producto.proveedor_id);
                 const proveedor = proveedorId
-                    ? (await tx.execute({ sql: "SELECT nombre, activo FROM proveedores WHERE id = ?", args: [proveedorId] })).rows[0]
+                    ? (await tx.execute({ sql: "SELECT nombre, activo FROM proveedores WHERE id = ? AND bodega_id = ?", args: [proveedorId, B] })).rows[0]
                     : null;
 
                 if (!proveedor || Number(proveedor.activo) === 0) {
@@ -394,16 +400,16 @@ async function manejarReponer(req, res, ruta, url, ctx) {
                 }
 
                 const pedido = (await tx.execute({
-                    sql: "SELECT id FROM pedidos WHERE proveedor_id = ? AND estado = 'BORRADOR' ORDER BY id DESC LIMIT 1",
-                    args: [proveedorId]
+                    sql: "SELECT id FROM pedidos WHERE bodega_id = ? AND proveedor_id = ? AND estado = 'BORRADOR' ORDER BY id DESC LIMIT 1",
+                    args: [B, proveedorId]
                 })).rows[0];
 
                 let pedidoId = pedido ? Number(pedido.id) : null;
 
                 if (!pedidoId) {
                     const r = await tx.execute({
-                        sql: "INSERT INTO pedidos (proveedor_id) VALUES (?)",
-                        args: [proveedorId]
+                        sql: "INSERT INTO pedidos (bodega_id, proveedor_id) VALUES (?, ?)",
+                        args: [B, proveedorId]
                     });
                     pedidoId = Number(r.lastInsertRowid);
                 }
@@ -417,8 +423,8 @@ async function manejarReponer(req, res, ruta, url, ctx) {
                     await tx.execute({ sql: "UPDATE pedido_detalle SET cantidad = ? WHERE id = ?", args: [cantidad, Number(existe.id)] });
                 } else {
                     await tx.execute({
-                        sql: "INSERT INTO pedido_detalle (pedido_id, producto_id, cantidad) VALUES (?, ?, ?)",
-                        args: [pedidoId, productoId, cantidad]
+                        sql: "INSERT INTO pedido_detalle (bodega_id, pedido_id, producto_id, cantidad) VALUES (?, ?, ?, ?)",
+                        args: [B, pedidoId, productoId, cantidad]
                     });
                 }
 
@@ -450,7 +456,7 @@ async function manejarReponer(req, res, ruta, url, ctx) {
     // Si el borrador queda vacío, se borra.
     if (req.method === "POST" && ruta === "/api/pedidos/cantidad") {
         const datos = await leerBody(req);
-        const pedido = await pedidoDe(db, datos.pedido_id, ErrorHttp);
+        const pedido = await pedidoDe(db, B, datos.pedido_id, ErrorHttp);
         const productoId = Number(datos.producto_id);
         const cantidad = Number(datos.cantidad);
 
@@ -488,8 +494,9 @@ async function manejarReponer(req, res, ruta, url, ctx) {
 
     // Marcar como enviado (también sirve para reenviar: actualiza la fecha).
     if (req.method === "POST" && ruta === "/api/pedidos/enviar") {
+        exigirDueno(yo, "El pedido al proveedor lo envía el dueño");
         const datos = await leerBody(req);
-        const pedido = await pedidoDe(db, datos.pedido_id, ErrorHttp);
+        const pedido = await pedidoDe(db, B, datos.pedido_id, ErrorHttp);
 
         if (!ESTADOS_ABIERTOS.includes(pedido.estado)) {
             responder(res, 409, { error: "Ese pedido ya está cerrado" });
@@ -516,8 +523,9 @@ async function manejarReponer(req, res, ruta, url, ctx) {
     }
 
     if (req.method === "POST" && ruta === "/api/pedidos/cancelar") {
+        exigirDueno(yo);
         const datos = await leerBody(req);
-        const pedido = await pedidoDe(db, datos.pedido_id, ErrorHttp);
+        const pedido = await pedidoDe(db, B, datos.pedido_id, ErrorHttp);
 
         if (!ESTADOS_ABIERTOS.includes(pedido.estado)) {
             responder(res, 409, { error: "Ese pedido ya está cerrado" });
@@ -534,7 +542,7 @@ async function manejarReponer(req, res, ruta, url, ctx) {
     // { pedido_id, items: [{ producto_id, cantidad }] }  (lo que no se envía cuenta como 0)
     if (req.method === "POST" && ruta === "/api/pedidos/recibir") {
         const datos = await leerBody(req);
-        const pedido = await pedidoDe(db, datos.pedido_id, ErrorHttp);
+        const pedido = await pedidoDe(db, B, datos.pedido_id, ErrorHttp);
         const items = Array.isArray(datos.items) ? datos.items : [];
 
         if (!ESTADOS_ABIERTOS.includes(pedido.estado)) {
@@ -585,12 +593,12 @@ async function manejarReponer(req, res, ruta, url, ctx) {
 
                 if (recibido > 0) {
                     await tx.execute({
-                        sql: `INSERT INTO movimientos (producto_id, tipo, cantidad, observacion, pedido_id)
-                              VALUES (?, 'ENTRADA', ?, ?, ?)`,
-                        args: [productoId, recibido, `Pedido #${Number(pedido.id)}`, Number(pedido.id)]
+                        sql: `INSERT INTO movimientos (bodega_id, usuario_id, producto_id, tipo, cantidad, observacion, pedido_id)
+                              VALUES (?, ?, ?, 'ENTRADA', ?, ?, ?)`,
+                        args: [B, yo.id, productoId, recibido, `Pedido #${Number(pedido.id)}`, Number(pedido.id)]
                     });
 
-                    await tx.execute({ sql: "UPDATE productos SET stock = stock + ? WHERE id = ?", args: [recibido, productoId] });
+                    await tx.execute({ sql: "UPDATE productos SET stock = stock + ? WHERE id = ? AND bodega_id = ?", args: [recibido, productoId, B] });
                     unidades += recibido;
                 }
 

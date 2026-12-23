@@ -21,6 +21,21 @@ function listarMigraciones() {
         }));
 }
 
+// up y down pueden ser una lista de sentencias o una función que la arma
+// leyendo la base (por ejemplo, para copiar la definición de una tabla).
+async function pasos(db, lista) {
+    return typeof lista === "function" ? await lista(db) : lista;
+}
+
+// Una migración marcada con sinClavesForaneas corre con las claves foráneas
+// apagadas (db.migrate de @libsql/client), por ejemplo para rehacer una tabla
+// a la que otras apuntan. Siempre en una sola transacción.
+function ejecutar(db, m, sentencias) {
+    return m.sinClavesForaneas
+        ? db.migrate(sentencias)
+        : db.batch(sentencias, "write");
+}
+
 async function aplicadas(db) {
     await db.execute(`
         CREATE TABLE IF NOT EXISTS migraciones (
@@ -51,13 +66,13 @@ async function subir(db) {
     }
 
     for (const m of lista) {
-        await db.batch([
-            ...m.up,
+        await ejecutar(db, m, [
+            ...await pasos(db, m.up),
             {
                 sql: "INSERT INTO migraciones (nombre) VALUES (?)",
                 args: [m.nombre]
             }
-        ], "write");
+        ]);
 
         console.log(`Aplicada: ${m.nombre}`);
     }
@@ -78,13 +93,13 @@ async function bajar(db) {
         throw new Error(`No encuentro el archivo de la migración ${ultima}`);
     }
 
-    await db.batch([
-        ...m.down,
+    await ejecutar(db, m, [
+        ...await pasos(db, m.down),
         {
             sql: "DELETE FROM migraciones WHERE nombre = ?",
             args: [m.nombre]
         }
-    ], "write");
+    ]);
 
     console.log(`Revertida: ${m.nombre}`);
 }

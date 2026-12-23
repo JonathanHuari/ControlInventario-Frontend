@@ -28,9 +28,84 @@
     <link rel="stylesheet" href="fiado.css">
     <link rel="stylesheet" href="estilo.css">
     <link rel="stylesheet" href="movil.css">
+    <link rel="stylesheet" href="cuenta.css">
 </head>
 
 <body>
+
+    <!-- ENTRADA: entrar con celular y contraseña, o crear una bodega nueva -->
+    <section id="entrada" class="en hidden" aria-labelledby="entitulo">
+        <div class="en-caja">
+            <div class="en-marca"><b>CI</b><span>ControlInventario</span></div>
+            <h1 id="entitulo">Tu bodega en el celular</h1>
+            <p class="en-sub">Vende escaneando, sabe cuánto ganas y que no te falte mercadería.</p>
+
+            <div class="en-pestanas" role="tablist" aria-label="Entrar o crear bodega">
+                <button type="button" role="tab" data-en="entrar" class="on" aria-selected="true">Entrar</button>
+                <button type="button" role="tab" data-en="crear" aria-selected="false">Crear mi bodega</button>
+            </div>
+
+            <form class="en-form" id="enentrar" novalidate>
+                <label>Celular
+                    <input id="encel" type="tel" inputmode="tel" autocomplete="username" placeholder="999 999 999" required>
+                </label>
+                <label>Contraseña
+                    <input id="enpass" type="password" autocomplete="current-password" required>
+                </label>
+                <p class="en-error hidden" role="alert"></p>
+                <button class="en-boton">Entrar</button>
+            </form>
+
+            <form class="en-form hidden" id="encrear" novalidate>
+                <label>Nombre de tu bodega
+                    <input id="enbodega" autocomplete="organization" placeholder="Bodega Rosita" maxlength="60" required>
+                </label>
+                <label>Tu nombre
+                    <input id="ennombre" autocomplete="name" maxlength="60" required>
+                </label>
+                <label>Celular
+                    <input id="encel2" type="tel" inputmode="tel" autocomplete="username" placeholder="999 999 999" required>
+                </label>
+                <label>Contraseña <small>(mínimo 8 letras o números)</small>
+                    <input id="enpass2" type="password" autocomplete="new-password" minlength="8" required>
+                </label>
+                <p class="en-error hidden" role="alert"></p>
+                <button class="en-boton">Crear y empezar a vender</button>
+            </form>
+        </div>
+    </section>
+
+    <!-- ¿QUIÉN ATIENDE? En el celular de la bodega cada persona entra con su PIN -->
+    <section id="quien" class="en hidden" aria-labelledby="quientitulo">
+        <div class="en-caja">
+            <div class="en-marca"><b>CI</b><span id="quienbodega"></span></div>
+            <h1 id="quientitulo">¿Quién atiende?</h1>
+
+            <div class="qa-personas" id="quienlista"></div>
+
+            <div class="qa-pin hidden" id="quienpin">
+                <p class="en-sub">Pon tu PIN de 4 números</p>
+                <div class="qa-puntos" id="quienpuntos" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+                <p class="en-error hidden" role="alert"></p>
+                <div class="qa-teclado" role="group" aria-label="Teclado del PIN">
+                    <button type="button" data-tecla="1">1</button>
+                    <button type="button" data-tecla="2">2</button>
+                    <button type="button" data-tecla="3">3</button>
+                    <button type="button" data-tecla="4">4</button>
+                    <button type="button" data-tecla="5">5</button>
+                    <button type="button" data-tecla="6">6</button>
+                    <button type="button" data-tecla="7">7</button>
+                    <button type="button" data-tecla="8">8</button>
+                    <button type="button" data-tecla="9">9</button>
+                    <button type="button" class="qa-texto" id="quienvolver">Otra persona</button>
+                    <button type="button" data-tecla="0">0</button>
+                    <button type="button" class="qa-texto" data-tecla="borrar" aria-label="Borrar">⌫</button>
+                </div>
+            </div>
+
+            <button type="button" class="en-enlace" id="quiencontrasena">Soy el dueño: entrar con mi contraseña</button>
+        </div>
+    </section>
 
     <!-- AVISO DE CONEXIÓN (arranque en frío de Render) -->
     <div class="conexion hidden" id="conexion">
@@ -42,7 +117,7 @@
             <b>CI</b>
             <span>
                 <strong>ControlInventario</strong>
-                <small>Gestión de stock</small>
+                <small id="brandbodega">Gestión de stock</small>
             </span>
         </div>
 
@@ -51,7 +126,7 @@
                 ◉ Escanear
             </button>
 
-            <button class="active" data-view="dashboard">
+            <button class="active" data-view="dashboard" data-dueno>
                 ▦ Tu bodega
             </button>
 
@@ -78,15 +153,21 @@
             <button data-fiado>
                 ✎ Fiado
             </button>
+
+            <button data-equipo data-dueno>
+                ☺ Tu equipo
+            </button>
         </nav>
 
         <div class="user">
-            <b>AD</b>
+            <b id="uinicial">·</b>
             <span>
-                Administrador
-                <small>Sistema de inventario</small>
+                <span id="unombre">Sin sesión</span>
+                <small id="ubodega"></small>
             </span>
+            <button type="button" class="user-salir" data-cambiar title="Volver a ¿Quién atiende?">Cambiar</button>
         </div>
+        <button type="button" class="user-cerrar" data-salir data-dueno>Cerrar la bodega en este celular</button>
     </aside>
 
     <main>
@@ -102,7 +183,7 @@
                     ◉ Escanear
                 </button>
 
-                <button class="primary" id="new">
+                <button class="primary" id="new" data-dueno>
                     ＋ Nuevo producto
                 </button>
             </div>
@@ -132,7 +213,7 @@
                     <p>Registra y administra los artículos.</p>
                 </div>
 
-                <button class="primary" id="add">
+                <button class="primary" id="add" data-dueno>
                     ＋ Registrar producto
                 </button>
             </div>
@@ -196,7 +277,7 @@
                             <select id="type">
                                 <option>Entrada</option>
                                 <option>Salida</option>
-                                <option>Ajuste</option>
+                                <option data-dueno>Ajuste</option>
                             </select>
                         </label>
 
@@ -546,6 +627,7 @@
                 <div class="pos-arriba">
                     <button type="button" class="pos-chip" id="poscerrar" aria-label="Ir al panel de administración"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg><span class="pos-chip-texto"> Panel</span></button>
                     <button type="button" class="pos-chip" id="poshoy" data-panel aria-label="Ver cómo va tu negocio">Hoy S/ 0.00</button>
+                    <button type="button" class="pos-redondo pos-quien" id="posquien" data-cambiar aria-label="Cambiar de persona">·</button>
                     <button type="button" class="pos-redondo" data-reponer="ordenes" aria-label="Orden de compra"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4h6v3H9zM8 5H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2M9 12h6M9 16h4"/></svg><span class="pos-badge hidden" data-insignia-pedido>0</span></button>
                     <button type="button" class="pos-redondo" id="posalertas" data-reponer="faltan" aria-label="Productos por acabarse" style="margin-left: 0"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 1 1 12 0v5l2 2H4zM10 21h4"/></svg><span class="pos-badge hidden" id="posbadge">0</span></button>
                 </div>
@@ -697,7 +779,11 @@
 
     <div id="toast"></div>
 
+    <!-- Tu equipo: quienes atienden y su PIN (solo el dueño) -->
+    <section id="eq" class="eq hidden" aria-labelledby="eqtitulo"></section>
+
     <script src="app.js"></script>
+    <script src="equipo.js"></script>
     <script type="module" src="pos.js"></script>
     <script type="module" src="reponer.js"></script>
     <script type="module" src="panel.js"></script>

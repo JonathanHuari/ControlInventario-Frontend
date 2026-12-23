@@ -7,6 +7,8 @@ const { manejarReponer, prepararReposicion, aplicarReposicion } = require("./rep
 const { manejarPanel } = require("./panel");
 const { manejarReporte } = require("./reporte");
 const { manejarClientes, unCliente } = require("./clientes");
+const { obtenerSecreto } = require("./auth");
+const cuentas = require("./cuentas");
 
 const PORT = process.env.PORT || 3000;
 
@@ -101,6 +103,9 @@ function leerMonto(valor, campo) {
     return Math.round(monto * 100) / 100;
 }
 
+// El cajero vende, fía, cobra y recibe; lo demás es del dueño
+const exigirDueno = (yo, mensaje) => cuentas.exigirDueno(yo, mensaje, ErrorHttp);
+
 function esErrorUnico(error) {
     return /UNIQUE constraint failed/i.test(String(error?.message));
 }
@@ -108,10 +113,11 @@ function esErrorUnico(error) {
 // FIADO (Fase 4, Jira E08): la venta se anota a la cuenta de un cliente
 // Código interno correlativo: PROD y tres dígitos, uno más que el mayor PROD
 // que exista (PROD014 -> PROD015). Otros formatos (PRB-001, J3) no cuentan.
-async function siguienteCodigo(cx) {
-    const resultado = await cx.execute(
-        "SELECT codigo FROM productos WHERE UPPER(codigo) LIKE 'PROD%'"
-    );
+async function siguienteCodigo(cx, bodegaId) {
+    const resultado = await cx.execute({
+        sql: "SELECT codigo FROM productos WHERE bodega_id = ? AND UPPER(codigo) LIKE 'PROD%'",
+        args: [bodegaId]
+    });
 
     const mayor = resultado.rows.reduce((max, fila) => {
         const m = /^PROD(\d+)$/i.exec(String(fila.codigo));
@@ -122,13 +128,14 @@ async function siguienteCodigo(cx) {
 }
 
 // Un código (interno, de barras o de una caja) solo puede pertenecer a una cosa
-async function codigoEnUso(cx, codigo, excluirProducto = 0) {
+// dentro de la bodega; otra bodega puede usar el mismo código de barras.
+async function codigoEnUso(cx, bodegaId, codigo, excluirProducto = 0) {
     const resultado = await cx.execute({
         sql: `SELECT 1 FROM productos
-              WHERE (UPPER(codigo) = ? OR UPPER(codigo_barras) = ?) AND id <> ?
+              WHERE bodega_id = ? AND (UPPER(codigo) = ? OR UPPER(codigo_barras) = ?) AND id <> ?
               UNION ALL
-              SELECT 1 FROM empaques WHERE UPPER(codigo) = ?`,
-        args: [codigo, codigo, excluirProducto, codigo]
+              SELECT 1 FROM empaques WHERE bodega_id = ? AND UPPER(codigo) = ?`,
+        args: [bodegaId, codigo, codigo, excluirProducto, bodegaId, codigo]
     });
 
     return resultado.rows.length > 0;
@@ -138,6 +145,18 @@ const MEDIOS_PAGO = ["EFECTIVO", "YAPE", "PLIN", "TARJETA", "FIADO"];
 
 const productoConFecha = p => ({ ...p, created_at: fechaIso(p.created_at) });
 
+// El cajero no ve el costo de los productos ni el de lo vendido
+function sinCostos(fila, yo) {
+    if (yo.rol === "dueno") {
+        return fila;
+    }
+
+    const copia = { ...fila };
+    delete copia.costo;
+    delete copia.costo_unitario;
+    return copia;
+}
+
 // ---------------------------------------------------------------
 // Servidor
 // ---------------------------------------------------------------
@@ -145,7 +164,7 @@ const productoConFecha = p => ({ ...p, created_at: fechaIso(p.created_at) });
 const server = http.createServer(async (req, res) => {
     res.setHeader("Access-Control-Allow-Origin", ORIGEN_PERMITIDO);
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
 
     if (req.method === "OPTIONS") {
         res.writeHead(204);
@@ -161,27 +180,47 @@ const server = http.createServer(async (req, res) => {
             return responder(res, 200, {
                 mensaje: "API Control de Inventario funcionando",
                 base_datos: "Turso",
-                version: "1.5.0"
+                version: "2.0.0"
             });
         }
 
-        // Fase 4: panel para entender el negocio (panel.js)
-        if (await manejarPanel(req, res, ruta, url, { db, responder, ErrorHttp })) {
+        // Crear bodega y entrar (públicas)
+        if (await cuentas.manejarCuentasPublicas(req, res, ruta, { db, responder, leerBody, ErrorHttp })) {
+            return;
+        }
+
+        if (!ruta.startsWith("/api/")) {
+            return responder(res, 404, { error: "Ruta no encontrada" });
+        }
+
+        // Desde aquí todo exige sesión, y cada consulta se limita a la bodega de quien entró
+        const yo = await cuentas.autenticar(req, db, ErrorHttp);
+
+        if (await cuentas.manejarCuentas(req, res, ruta, { db, responder, leerBody, ErrorHttp, yo })) {
+            return;
+        }
+
+        // Fase 4: panel para entender el negocio (panel.js), solo el dueño: muestra ganancias
+        if (ruta === "/api/panel" || ruta === "/api/reporte") {
+            exigirDueno(yo, "El panel y el reporte los ve el dueño");
+        }
+
+        if (await manejarPanel(req, res, ruta, url, { db, responder, ErrorHttp, yo })) {
             return;
         }
 
         // Reporte del día o del mes para imprimir o guardar en PDF (reporte.js)
-        if (await manejarReporte(req, res, ruta, url, { db, responder })) {
+        if (await manejarReporte(req, res, ruta, url, { db, responder, yo })) {
             return;
         }
 
         // Fase 3: proveedores y órdenes de compra (reponer.js)
         // Fase 4 (Jira E08): clientes, fiado y recordatorios (clientes.js)
-        if (await manejarClientes(req, res, ruta, url, { db, responder, leerBody, ErrorHttp })) {
+        if (await manejarClientes(req, res, ruta, url, { db, responder, leerBody, ErrorHttp, yo, exigirDueno })) {
             return;
         }
 
-        if (await manejarReponer(req, res, ruta, url, { db, responder, leerBody, ErrorHttp, fechaIso })) {
+        if (await manejarReponer(req, res, ruta, url, { db, responder, leerBody, ErrorHttp, fechaIso, yo, exigirDueno })) {
             return;
         }
 
@@ -191,26 +230,26 @@ const server = http.createServer(async (req, res) => {
 
         // Consultar productos
         if (req.method === "GET" && ruta === "/api/productos") {
-            const resultado = await db.execute(`
-                SELECT *
-                FROM productos
-                ORDER BY id DESC
-            `);
+            const resultado = await db.execute({
+                sql: "SELECT * FROM productos WHERE bodega_id = ? ORDER BY id DESC",
+                args: [yo.bodega_id]
+            });
 
             return responder(
                 res,
                 200,
-                resultado.rows.map(productoConFecha)
+                resultado.rows.map(p => sinCostos(productoConFecha(p), yo))
             );
         }
 
         // Código interno que tendrá el próximo producto (para mostrarlo en la ficha)
         if (req.method === "GET" && ruta === "/api/productos/siguiente-codigo") {
-            return responder(res, 200, { codigo: await siguienteCodigo(db) });
+            return responder(res, 200, { codigo: await siguienteCodigo(db, yo.bodega_id) });
         }
 
         // Registrar producto
         if (req.method === "POST" && ruta === "/api/productos") {
+            exigirDueno(yo);
             const datos = await leerBody(req);
 
             // El código interno se asigna solo si no se envía; el de barras es opcional
@@ -243,16 +282,16 @@ const server = http.createServer(async (req, res) => {
             }
 
             // Fase 3: proveedor, máximo y múltiplo (opcionales)
-            const reposicion = await prepararReposicion(db, datos, stockMinimo, ErrorHttp);
+            const reposicion = await prepararReposicion(db, yo.bodega_id, datos, stockMinimo, ErrorHttp);
 
             // D1/D2: código repetido (sin importar mayúsculas) responde 409
-            if (!automatico && await codigoEnUso(db, codigo)) {
+            if (!automatico && await codigoEnUso(db, yo.bodega_id, codigo)) {
                 return responder(res, 409, {
                     error: "Código ya registrado, incluso en productos desactivados"
                 });
             }
 
-            if (codigoBarras && await codigoEnUso(db, codigoBarras)) {
+            if (codigoBarras && await codigoEnUso(db, yo.bodega_id, codigoBarras)) {
                 return responder(res, 409, {
                     error: "Ese código de barras ya pertenece a otro producto o a una caja"
                 });
@@ -261,18 +300,19 @@ const server = http.createServer(async (req, res) => {
             // Si dos productos se crean a la vez, el segundo toma el correlativo siguiente
             for (let intento = 0; ; intento++) {
                 if (automatico) {
-                    codigo = await siguienteCodigo(db);
+                    codigo = await siguienteCodigo(db, yo.bodega_id);
                 }
 
                 try {
                     const resultado = await db.execute({
                         sql: `
                             INSERT INTO productos
-                            (codigo, codigo_barras, nombre, categoria, unidad, stock,
+                            (bodega_id, codigo, codigo_barras, nombre, categoria, unidad, stock,
                              stock_minimo, precio_venta, costo)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         `,
                         args: [
+                            yo.bodega_id,
                             codigo,
                             codigoBarras,
                             nombre,
@@ -285,7 +325,7 @@ const server = http.createServer(async (req, res) => {
                         ]
                     });
 
-                    await aplicarReposicion(db, Number(resultado.lastInsertRowid), reposicion);
+                    await aplicarReposicion(db, yo.bodega_id, Number(resultado.lastInsertRowid), reposicion);
 
                     return responder(res, 201, {
                         mensaje: "Producto registrado",
@@ -310,6 +350,7 @@ const server = http.createServer(async (req, res) => {
 
         // Actualizar producto
         if (req.method === "POST" && ruta === "/api/productos/actualizar") {
+            exigirDueno(yo);
             const datos = await leerBody(req);
 
             const id = Number(datos.id);
@@ -337,15 +378,15 @@ const server = http.createServer(async (req, res) => {
                 });
             }
 
-            const reposicion = await prepararReposicion(db, datos, stockMinimo, ErrorHttp);
+            const reposicion = await prepararReposicion(db, yo.bodega_id, datos, stockMinimo, ErrorHttp);
 
-            if (codigo && await codigoEnUso(db, codigo, id)) {
+            if (codigo && await codigoEnUso(db, yo.bodega_id, codigo, id)) {
                 return responder(res, 409, {
                     error: "Código ya registrado, incluso en productos desactivados"
                 });
             }
 
-            if (codigoBarras && await codigoEnUso(db, codigoBarras, id)) {
+            if (codigoBarras && await codigoEnUso(db, yo.bodega_id, codigoBarras, id)) {
                 return responder(res, 409, {
                     error: "Ese código de barras ya pertenece a otro producto o a una caja"
                 });
@@ -365,7 +406,7 @@ const server = http.createServer(async (req, res) => {
                             stock_minimo = ?,
                             precio_venta = COALESCE(?, precio_venta),
                             costo = COALESCE(?, costo)
-                        WHERE id = ?
+                        WHERE id = ? AND bodega_id = ?
                     `,
                     args: [
                         codigo,
@@ -377,7 +418,8 @@ const server = http.createServer(async (req, res) => {
                         stockMinimo,
                         precioVenta,
                         costo,
-                        id
+                        id,
+                        yo.bodega_id
                     ]
                 });
             } catch (error) {
@@ -397,7 +439,7 @@ const server = http.createServer(async (req, res) => {
                 });
             }
 
-            await aplicarReposicion(db, id, reposicion);
+            await aplicarReposicion(db, yo.bodega_id, id, reposicion);
 
             return responder(res, 200, {
                 mensaje: "Producto actualizado"
@@ -406,6 +448,7 @@ const server = http.createServer(async (req, res) => {
 
         // Desactivar producto
         if (req.method === "POST" && ruta === "/api/productos/desactivar") {
+            exigirDueno(yo);
             const datos = await leerBody(req);
             const id = Number(datos.id);
 
@@ -416,8 +459,8 @@ const server = http.createServer(async (req, res) => {
             }
 
             const resultado = await db.execute({
-                sql: "UPDATE productos SET activo = 0 WHERE id = ?",
-                args: [id]
+                sql: "UPDATE productos SET activo = 0 WHERE id = ? AND bodega_id = ?",
+                args: [id, yo.bodega_id]
             });
 
             if (resultado.rowsAffected === 0) {
@@ -437,15 +480,21 @@ const server = http.createServer(async (req, res) => {
 
         // Consultar movimientos
         if (req.method === "GET" && ruta === "/api/movimientos") {
-            const resultado = await db.execute(`
-                SELECT
-                    m.*,
-                    p.nombre AS producto,
-                    p.codigo AS codigo_producto
-                FROM movimientos m
-                INNER JOIN productos p ON p.id = m.producto_id
-                ORDER BY m.id DESC
-            `);
+            const resultado = await db.execute({
+                sql: `
+                    SELECT
+                        m.*,
+                        p.nombre AS producto,
+                        p.codigo AS codigo_producto,
+                        u.nombre AS usuario
+                    FROM movimientos m
+                    INNER JOIN productos p ON p.id = m.producto_id
+                    LEFT JOIN usuarios u ON u.id = m.usuario_id
+                    WHERE m.bodega_id = ?
+                    ORDER BY m.id DESC
+                `,
+                args: [yo.bodega_id]
+            });
 
             return responder(
                 res,
@@ -488,12 +537,17 @@ const server = http.createServer(async (req, res) => {
                 });
             }
 
+            // El cajero registra entradas y salidas; el ajuste es del dueño
+            if (tipo === "AJUSTE") {
+                exigirDueno(yo);
+            }
+
             const tx = await db.transaction("write");
 
             try {
                 const producto = await tx.execute({
-                    sql: "SELECT stock, activo FROM productos WHERE id = ?",
-                    args: [productoId]
+                    sql: "SELECT stock, activo FROM productos WHERE id = ? AND bodega_id = ?",
+                    args: [productoId, yo.bodega_id]
                 });
 
                 if (producto.rows.length === 0) {
@@ -536,10 +590,12 @@ const server = http.createServer(async (req, res) => {
                 await tx.execute({
                     sql: `
                         INSERT INTO movimientos
-                        (producto_id, tipo, cantidad, observacion)
-                        VALUES (?, ?, ?, ?)
+                        (bodega_id, usuario_id, producto_id, tipo, cantidad, observacion)
+                        VALUES (?, ?, ?, ?, ?, ?)
                     `,
                     args: [
+                        yo.bodega_id,
+                        yo.id,
                         productoId,
                         tipo,
                         cantidad,
@@ -548,8 +604,8 @@ const server = http.createServer(async (req, res) => {
                 });
 
                 await tx.execute({
-                    sql: "UPDATE productos SET stock = ? WHERE id = ?",
-                    args: [nuevoStock, productoId]
+                    sql: "UPDATE productos SET stock = ? WHERE id = ? AND bodega_id = ?",
+                    args: [nuevoStock, productoId, yo.bodega_id]
                 });
 
                 await tx.commit();
@@ -567,18 +623,22 @@ const server = http.createServer(async (req, res) => {
 
         // Alertas de stock mínimo
         if (req.method === "GET" && ruta === "/api/alertas/stock") {
-            const resultado = await db.execute(`
-                SELECT *
-                FROM productos
-                WHERE activo = 1
-                  AND stock <= stock_minimo
-                ORDER BY stock ASC
-            `);
+            const resultado = await db.execute({
+                sql: `
+                    SELECT *
+                    FROM productos
+                    WHERE bodega_id = ?
+                      AND activo = 1
+                      AND stock <= stock_minimo
+                    ORDER BY stock ASC
+                `,
+                args: [yo.bodega_id]
+            });
 
             return responder(
                 res,
                 200,
-                resultado.rows.map(productoConFecha)
+                resultado.rows.map(p => sinCostos(productoConFecha(p), yo))
             );
         }
 
@@ -588,22 +648,30 @@ const server = http.createServer(async (req, res) => {
 
         // Consultar ventas con su detalle (las 200 más recientes)
         if (req.method === "GET" && ruta === "/api/ventas") {
-            const ventas = await db.execute(`
-                SELECT v.*
-                FROM ventas v
-                ORDER BY v.id DESC
-                LIMIT 200
-            `);
+            const ventas = await db.execute({
+                sql: `
+                    SELECT v.*, u.nombre AS usuario
+                    FROM ventas v
+                    LEFT JOIN usuarios u ON u.id = v.usuario_id
+                    WHERE v.bodega_id = ?
+                    ORDER BY v.id DESC
+                    LIMIT 200
+                `,
+                args: [yo.bodega_id]
+            });
 
-            const detalle = await db.execute(`
-                SELECT d.*, p.nombre AS producto, p.codigo AS codigo_producto
-                FROM venta_detalle d
-                INNER JOIN productos p ON p.id = d.producto_id
-                WHERE d.venta_id IN (
-                    SELECT id FROM ventas ORDER BY id DESC LIMIT 200
-                )
-                ORDER BY d.id
-            `);
+            const detalle = await db.execute({
+                sql: `
+                    SELECT d.*, p.nombre AS producto, p.codigo AS codigo_producto
+                    FROM venta_detalle d
+                    INNER JOIN productos p ON p.id = d.producto_id
+                    WHERE d.bodega_id = ? AND d.venta_id IN (
+                        SELECT id FROM ventas WHERE bodega_id = ? ORDER BY id DESC LIMIT 200
+                    )
+                    ORDER BY d.id
+                `,
+                args: [yo.bodega_id, yo.bodega_id]
+            });
 
             return responder(
                 res,
@@ -611,9 +679,9 @@ const server = http.createServer(async (req, res) => {
                 ventas.rows.map(v => ({
                     ...v,
                     created_at: fechaIso(v.created_at),
-                    detalle: detalle.rows.filter(
-                        d => Number(d.venta_id) === Number(v.id)
-                    )
+                    detalle: detalle.rows
+                        .filter(d => Number(d.venta_id) === Number(v.id))
+                        .map(d => sinCostos(d, yo))
                 }))
             );
         }
@@ -683,8 +751,8 @@ const server = http.createServer(async (req, res) => {
                 for (const [productoId, cantidad] of cantidades) {
                     const resultado = await tx.execute({
                         sql: `SELECT id, nombre, stock, activo, precio_venta, costo
-                              FROM productos WHERE id = ?`,
-                        args: [productoId]
+                              FROM productos WHERE id = ? AND bodega_id = ?`,
+                        args: [productoId, yo.bodega_id]
                     });
 
                     const p = resultado.rows[0];
@@ -741,8 +809,8 @@ const server = http.createServer(async (req, res) => {
                 // Fase 4 (E08): el cliente debe existir; al fiado se respeta su tope
                 if (clienteId !== null) {
                     const cli = (await tx.execute({
-                        sql: "SELECT id, nombre, tope, activo FROM clientes WHERE id = ?",
-                        args: [clienteId]
+                        sql: "SELECT id, nombre, tope, activo FROM clientes WHERE id = ? AND bodega_id = ?",
+                        args: [clienteId, yo.bodega_id]
                     })).rows[0];
 
                     if (!cli || Number(cli.activo) === 0) {
@@ -750,11 +818,16 @@ const server = http.createServer(async (req, res) => {
                         return responder(res, 404, { error: "Cliente no encontrado" });
                     }
 
+                    // Pasar el tope de un cliente es decisión del dueño
+                    if (datos.pasar_tope === true && medioPago === "FIADO") {
+                        exigirDueno(yo, "Solo el dueño puede fiar por encima del tope");
+                    }
+
                     if (medioPago === "FIADO" && cli.tope !== null && datos.pasar_tope !== true) {
                         const deuda = (await tx.execute({
                             sql: `SELECT COALESCE(SUM(CASE WHEN tipo = 'CARGO' THEN monto ELSE -monto END), 0) AS saldo
-                                  FROM fiado WHERE cliente_id = ?`,
-                            args: [clienteId]
+                                  FROM fiado WHERE cliente_id = ? AND bodega_id = ?`,
+                            args: [clienteId, yo.bodega_id]
                         })).rows[0];
                         const despues = Math.round((Number(deuda.saldo) + total) * 100) / 100;
 
@@ -769,37 +842,39 @@ const server = http.createServer(async (req, res) => {
                 }
 
                 const venta = await tx.execute({
-                    sql: "INSERT INTO ventas (total, medio_pago, recibido, cliente_id) VALUES (?, ?, ?, ?)",
-                    args: [total, medioPago, recibidoEfectivo, clienteId]
+                    sql: `INSERT INTO ventas (bodega_id, usuario_id, total, medio_pago, recibido, cliente_id)
+                          VALUES (?, ?, ?, ?, ?, ?)`,
+                    args: [yo.bodega_id, yo.id, total, medioPago, recibidoEfectivo, clienteId]
                 });
 
                 const ventaId = Number(venta.lastInsertRowid);
 
                 if (medioPago === "FIADO" && total > 0) {
                     await tx.execute({
-                        sql: "INSERT INTO fiado (cliente_id, tipo, monto, venta_id) VALUES (?, 'CARGO', ?, ?)",
-                        args: [clienteId, total, ventaId]
+                        sql: `INSERT INTO fiado (bodega_id, usuario_id, cliente_id, tipo, monto, venta_id)
+                              VALUES (?, ?, ?, 'CARGO', ?, ?)`,
+                        args: [yo.bodega_id, yo.id, clienteId, total, ventaId]
                     });
                 }
 
                 for (const l of lineas) {
                     await tx.execute({
                         sql: `INSERT INTO venta_detalle
-                              (venta_id, producto_id, cantidad, precio_unitario, subtotal, costo_unitario)
-                              VALUES (?, ?, ?, ?, ?, ?)`,
-                        args: [ventaId, l.productoId, l.cantidad, l.precio, l.subtotal, l.costo]
+                              (bodega_id, venta_id, producto_id, cantidad, precio_unitario, subtotal, costo_unitario)
+                              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+                        args: [yo.bodega_id, ventaId, l.productoId, l.cantidad, l.precio, l.subtotal, l.costo]
                     });
 
                     await tx.execute({
                         sql: `INSERT INTO movimientos
-                              (producto_id, tipo, cantidad, observacion, venta_id)
-                              VALUES (?, 'SALIDA', ?, ?, ?)`,
-                        args: [l.productoId, l.cantidad, `Venta #${ventaId}`, ventaId]
+                              (bodega_id, usuario_id, producto_id, tipo, cantidad, observacion, venta_id)
+                              VALUES (?, ?, ?, 'SALIDA', ?, ?, ?)`,
+                        args: [yo.bodega_id, yo.id, l.productoId, l.cantidad, `Venta #${ventaId}`, ventaId]
                     });
 
                     await tx.execute({
-                        sql: "UPDATE productos SET stock = ? WHERE id = ?",
-                        args: [l.nuevoStock, l.productoId]
+                        sql: "UPDATE productos SET stock = ? WHERE id = ? AND bodega_id = ?",
+                        args: [l.nuevoStock, l.productoId, yo.bodega_id]
                     });
                 }
 
@@ -810,7 +885,7 @@ const server = http.createServer(async (req, res) => {
                     id: ventaId,
                     total,
                     medio_pago: medioPago,
-                    cliente: clienteId === null ? null : await unCliente(db, clienteId),
+                    cliente: clienteId === null ? null : await unCliente(db, yo.bodega_id, clienteId),
                     recibido: recibidoEfectivo,
                     vuelto: recibidoEfectivo === null
                         ? null
@@ -827,12 +902,16 @@ const server = http.createServer(async (req, res) => {
         // -----------------------------------------------------------
 
         if (req.method === "GET" && ruta === "/api/empaques") {
-            const resultado = await db.execute(`
-                SELECT e.*, p.nombre AS producto
-                FROM empaques e
-                INNER JOIN productos p ON p.id = e.producto_id
-                ORDER BY e.id DESC
-            `);
+            const resultado = await db.execute({
+                sql: `
+                    SELECT e.*, p.nombre AS producto
+                    FROM empaques e
+                    INNER JOIN productos p ON p.id = e.producto_id
+                    WHERE e.bodega_id = ?
+                    ORDER BY e.id DESC
+                `,
+                args: [yo.bodega_id]
+            });
 
             return responder(
                 res,
@@ -865,8 +944,8 @@ const server = http.createServer(async (req, res) => {
             }
 
             const producto = await db.execute({
-                sql: "SELECT id, activo FROM productos WHERE id = ?",
-                args: [productoId]
+                sql: "SELECT id, activo FROM productos WHERE id = ? AND bodega_id = ?",
+                args: [productoId, yo.bodega_id]
             });
 
             if (producto.rows.length === 0) {
@@ -882,7 +961,7 @@ const server = http.createServer(async (req, res) => {
             }
 
             // Un código no puede ser a la vez de un producto y de una caja
-            if (await codigoEnUso(db, codigo)) {
+            if (await codigoEnUso(db, yo.bodega_id, codigo)) {
                 return responder(res, 409, {
                     error: "Ese código ya pertenece a un producto o a otra caja"
                 });
@@ -890,9 +969,9 @@ const server = http.createServer(async (req, res) => {
 
             try {
                 const resultado = await db.execute({
-                    sql: `INSERT INTO empaques (producto_id, codigo, unidades)
-                          VALUES (?, ?, ?)`,
-                    args: [productoId, codigo, unidades]
+                    sql: `INSERT INTO empaques (bodega_id, producto_id, codigo, unidades)
+                          VALUES (?, ?, ?, ?)`,
+                    args: [yo.bodega_id, productoId, codigo, unidades]
                 });
 
                 return responder(res, 201, {
@@ -953,8 +1032,8 @@ const server = http.createServer(async (req, res) => {
 
                 for (const [productoId, cantidad] of cantidades) {
                     const resultado = await tx.execute({
-                        sql: "SELECT nombre, stock, activo FROM productos WHERE id = ?",
-                        args: [productoId]
+                        sql: "SELECT nombre, stock, activo FROM productos WHERE id = ? AND bodega_id = ?",
+                        args: [productoId, yo.bodega_id]
                     });
 
                     const p = resultado.rows[0];
@@ -975,14 +1054,14 @@ const server = http.createServer(async (req, res) => {
 
                     await tx.execute({
                         sql: `INSERT INTO movimientos
-                              (producto_id, tipo, cantidad, observacion)
-                              VALUES (?, 'ENTRADA', ?, 'Recepción de mercadería')`,
-                        args: [productoId, cantidad]
+                              (bodega_id, usuario_id, producto_id, tipo, cantidad, observacion)
+                              VALUES (?, ?, ?, 'ENTRADA', ?, 'Recepción de mercadería')`,
+                        args: [yo.bodega_id, yo.id, productoId, cantidad]
                     });
 
                     await tx.execute({
-                        sql: "UPDATE productos SET stock = ? WHERE id = ?",
-                        args: [Number(p.stock) + cantidad, productoId]
+                        sql: "UPDATE productos SET stock = ? WHERE id = ? AND bodega_id = ?",
+                        args: [Number(p.stock) + cantidad, productoId, yo.bodega_id]
                     });
 
                     unidades += cantidad;
@@ -1025,6 +1104,10 @@ const server = http.createServer(async (req, res) => {
 });
 
 async function iniciar() {
+    // Sin AUTH_SECRET no se pueden firmar sesiones: mejor no arrancar
+    // (y no migrar la base) que arrancar sin poder iniciar sesión.
+    obtenerSecreto();
+
     // Aplica las migraciones pendientes antes de aceptar solicitudes,
     // así cada despliegue en Render deja la base al día por sí solo.
     // Si una falla, el servidor no arranca y el despliegue queda marcado como fallido.
