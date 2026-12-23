@@ -48,6 +48,8 @@ function eqHtml() {
                 <input id="eqpin" inputmode="numeric" pattern="\\d{4}" maxlength="4" autocomplete="off" placeholder="Su PIN de 4 números" aria-label="PIN" required>
                 <button class="eq-boton" ${eq.ocupado ? "disabled" : ""}>Agregar</button>
             </form>
+
+            <button type="button" class="eq-salir" data-eq-salir>Cerrar la bodega en este celular</button>
         </div>
     `;
 }
@@ -92,7 +94,11 @@ async function eqEnviar(ruta, cuerpo, mensaje) {
 $("eq").addEventListener("click", e => {
     const d = e.target.closest("button")?.dataset || {};
 
-    if ("eqCerrar" in d) {
+    if ("eqSalir" in d) {
+        if (confirm("¿Cerrar la bodega en este celular? Después habrá que entrar con la contraseña del dueño.")) {
+            cerrarCelular();
+        }
+    } else if ("eqCerrar" in d) {
         $("eq").classList.add("hidden");
     } else if (d.eqPin) {
         eq.editando = eq.editando === Number(d.eqPin) ? null : Number(d.eqPin);

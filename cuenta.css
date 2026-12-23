@@ -89,3 +89,9 @@ body.rol-cajero fieldset:has([data-form-tope]) { display: none !important }
 .eq-form-pin { grid-template-columns: 1fr auto; padding: 0 4px }
 .eq-boton { min-height: 50px; padding: 0 18px; border: 0; border-radius: 25px; background: #c6f432; color: #0e0f13; font: 700 15px 'Space Grotesk', Inter, sans-serif; cursor: pointer }
 .eq-boton:disabled { opacity: .6 }
+.eq-salir { display: block; margin: 8px auto 0; border: 0; background: none; color: #7d818c; font: 500 13px Inter, sans-serif; text-decoration: underline; cursor: pointer }
+
+/* En el celular el menú va abajo (movil.css): la salida está en Tu equipo y el cambio de persona en el escáner */
+@media (max-width: 650px) {
+    .sidebar .user-cerrar { display: none }
+}

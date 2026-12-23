@@ -1,0 +1,56 @@
+/* ===== En el celular: menú abajo, contenido a todo el ancho (dic 2026) ===== */
+/* Hasta 650 px el menú lateral pasa a ser una barra fija abajo, al alcance del pulgar,
+   que se desliza de lado si no entran todas las opciones. Así el menú ya no tapa el
+   contenido ni corta las palabras. Solo toca el diseño: ningún botón cambia de función. */
+
+@media (max-width: 650px) {
+    .sidebar {
+        top: auto; right: 0; bottom: 0; left: 0;
+        width: auto; height: auto;
+        padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+        flex-direction: row;
+        border-right: 0; border-top: 1px solid #ffffff1f;
+        background: #0e0f13f2;
+        -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+        z-index: 35; /* debajo del escáner y de las pantallas completas */
+    }
+    .sidebar .brand, .sidebar .user { display: none }
+
+    .sidebar nav {
+        display: flex; gap: 6px; width: 100%;
+        overflow-x: auto; overscroll-behavior-x: contain;
+        scroll-snap-type: x proximity; scrollbar-width: none;
+        /* Un leve desvanecido a la derecha avisa que hay más opciones */
+        -webkit-mask-image: linear-gradient(to right, #000 88%, transparent);
+        mask-image: linear-gradient(to right, #000 88%, transparent);
+    }
+    .sidebar nav::-webkit-scrollbar { display: none }
+    .sidebar nav button {
+        flex: 0 0 auto; scroll-snap-align: start;
+        justify-content: center; gap: 6px;
+        min-height: 44px; padding: 0 14px;
+        font-size: 13px; white-space: nowrap; text-align: center;
+    }
+    .sidebar nav button:first-letter { font-size: inherit }
+    .sidebar nav .nav-insignia { display: inline-flex; margin-left: 2px }
+    .sidebar nav button:last-child { margin-right: 28px }
+
+    main {
+        margin-left: 0;
+        padding: 14px 14px calc(84px + env(safe-area-inset-bottom));
+    }
+
+    /* Encabezado: título en una línea; Escanear ya está en la barra de abajo */
+    header { align-items: flex-end; flex-wrap: wrap; gap: 10px }
+    header > div:first-child { min-width: 0 }
+    header h1 { font-size: 26px; white-space: nowrap }
+    header .secondary[data-pos] { display: none }
+    header .primary { min-height: 40px; padding: 0 14px; font-size: 13px }
+
+    /* Tu bodega usa todo el ancho: sin doble margen a los lados */
+    .pn-fijo { margin-top: 10px; padding: 0 }
+    .pn-fijo .pn-arriba { padding: 10px 0 8px }
+    .pn-fijo .pn-cuerpo { padding: 4px 0 16px }
+
+    #toast { left: 16px; right: 16px; bottom: calc(80px + env(safe-area-inset-bottom)); text-align: center }
+}
